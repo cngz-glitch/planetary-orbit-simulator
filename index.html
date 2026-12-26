@@ -1,0 +1,2711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Planetary Orbit Simulator</title>
+<style>
+  /* ============================================================
+     PLANETARY ORBIT SIMULATOR — Layout & Theme (Step 1)
+     Dark space theme. All colors defined as CSS variables so the
+     palette can be tweaked in one place. No physics in this step.
+     ============================================================ */
+
+  :root {
+    /* --- Color palette (dark space theme) --- */
+    --bg-deep:      #05070f;   /* page background, near-black navy   */
+    --bg-panel:     #0c1120;   /* side panel background              */
+    --card-bg:      #111830;   /* card background                    */
+    --card-border:  #1e2a4a;   /* subtle card outline                */
+    --accent:       #4da3ff;   /* primary accent (star blue)         */
+    --accent-soft:  #4da3ff2e; /* translucent accent for glows       */
+    --sun:          #ffd257;   /* sun yellow                         */
+    --text:         #e8edf7;   /* primary text                       */
+    --text-dim:     #93a0ba;   /* secondary / muted text             */
+    --text-faint:   #5d6a85;   /* tertiary text, captions            */
+    --success:      #38d996;   /* live-data green                    */
+    --danger:       #ff6b6b;   /* alert red                          */
+    --font-main:    "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --font-mono:    "Cascadia Code", "Consolas", "SF Mono", monospace;
+    --radius:       14px;      /* card corner radius                 */
+    --radius-sm:    8px;       /* small control corner radius        */
+  }
+
+  /* --- Reset & base --- */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--font-main);
+    background: var(--bg-deep);
+    /* Faint radial starfield wash behind everything */
+    background-image:
+      radial-gradient(1px 1px at 12% 24%, #ffffff2e 50%, transparent 51%),
+      radial-gradient(1px 1px at 68% 12%, #ffffff24 50%, transparent 51%),
+      radial-gradient(1.5px 1.5px at 84% 62%, #ffffff1e 50%, transparent 51%),
+      radial-gradient(1px 1px at 33% 78%, #ffffff22 50%, transparent 51%),
+      radial-gradient(1px 1px at 52% 42%, #ffffff1a 50%, transparent 51%),
+      radial-gradient(1200px 700px at 30% -10%, #16224a55 0%, transparent 60%),
+      radial-gradient(1000px 600px at 95% 110%, #10203f55 0%, transparent 60%);
+    background-attachment: fixed;
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ============================================================
+     HEADER
+     ============================================================ */
+  header {
+    padding: 18px 28px 14px;
+    border-bottom: 1px solid var(--card-border);
+    background: linear-gradient(180deg, #0a0f1ecc, #05070f00);
+    flex-shrink: 0;
+  }
+
+  header h1 {
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* Small planet glyph next to the title */
+  header h1 .logo-orbit {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--sun);
+    box-shadow: 0 0 14px var(--sun), inset -3px -2px 4px #b06a00;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  header p.subtitle {
+    margin-top: 5px;
+    font-size: 0.92rem;
+    color: var(--text-dim);
+    font-weight: 400;
+  }
+
+  /* ============================================================
+     MAIN LAYOUT — canvas left, panel right
+     ============================================================ */
+  main.layout {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 360px; /* canvas grows, fixed panel */
+    gap: 18px;
+    padding: 18px 28px 24px;
+    align-items: stretch;
+    min-height: 0;                 /* allow children to shrink */
+  }
+
+  /* --- Canvas card (left column) --- */
+  .canvas-card {
+    position: relative;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    overflow: hidden;              /* clip canvas glow to rounded card */
+    display: flex;
+    flex-direction: column;
+    min-height: 520px;             /* generous default drawing area  */
+    box-shadow: 0 8px 40px #00000066;
+  }
+
+  #orbitCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    flex: 1;
+    /* deep-space gradient inside the canvas area */
+    background:
+      radial-gradient(ellipse 90% 70% at 50% 45%, #0d1330 0%, #070a18 60%, #05070f 100%);
+    cursor: crosshair;
+  }
+
+  /* Floating caption over the canvas (bottom-left) */
+  .canvas-hint {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    font-size: 0.75rem;
+    color: var(--text-faint);
+    background: #05070f99;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--card-border);
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* ============================================================
+     CONSERVATION CHART — small strip below the orbit canvas
+     ============================================================ */
+  .conservation-box {
+    flex-shrink: 0;                /* keep its height, never squeezed */
+    border-top: 1px solid var(--card-border);
+    background: #0a0f1e;
+    padding: 8px 14px 10px;
+  }
+  .conservation-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .conservation-title {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--accent);
+  }
+  .conservation-legend {
+    display: flex;
+    gap: 14px;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+  }
+  .conservation-legend .key {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+  }
+  .conservation-legend .key i {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .conservation-legend .key.e i { background: #38d996; }  /* energy   */
+  .conservation-legend .key.l i { background: #ffd257; }  /* ang. mom */
+  #conservationCanvas {
+    display: block;
+    width: 100%;
+    height: 96px;                  /* "small" chart strip */
+  }
+
+  /* ============================================================
+     KEPLER III LAB — measured-period table (card under Live Data)
+     ============================================================ */
+  .lab-hint {
+    font-size: 0.72rem;
+    line-height: 1.55;
+    color: var(--text-faint);
+  }
+  .lab-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 0.75rem;
+  }
+  .lab-table th {
+    font-weight: 600;
+    color: var(--text-dim);
+    text-align: right;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--card-border);
+    white-space: nowrap;
+  }
+  .lab-table th:first-child { text-align: left; }
+  .lab-table td {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--success);
+    text-align: right;
+    padding: 4px 6px;
+    white-space: nowrap;
+  }
+  .lab-table td:first-child {
+    font-family: var(--font-main);
+    color: var(--text);
+    text-align: left;
+  }
+  .lab-table tbody tr:nth-child(even) { background: #ffffff05; }
+  .lab-table td.empty {
+    font-family: var(--font-main);
+    color: var(--text-faint);
+    text-align: left;
+    padding: 10px 6px;
+  }
+  .lab-mean {
+    margin-top: 8px;
+    font-size: 0.74rem;
+    color: var(--text-dim);
+  }
+  .lab-mean .mono {
+    font-family: var(--font-mono);
+    color: var(--success);
+  }
+  #card-kepler-lab .button-row { margin-bottom: 0; margin-top: 4px; }
+
+  /* ============================================================
+     SIDE PANEL — stack of three cards
+     ============================================================ */
+  aside.panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;                  /* let cards shrink on small widths */
+    overflow-y: auto;              /* panel scrolls independently      */
+    padding-right: 2px;            /* room for scrollbar               */
+  }
+
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    padding: 16px 18px 18px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 24px #00000055;
+  }
+
+  .card h2 {
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.6px;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--card-border);
+  }
+
+  /* Colored dot marker per card heading */
+  .card h2 .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    flex-shrink: 0;
+  }
+  .card.data   h2 .dot { background: var(--success); box-shadow: 0 0 8px var(--success); }
+  .card.eq     h2 .dot { background: var(--sun);     box-shadow: 0 0 8px var(--sun); }
+
+  /* ============================================================
+     STEP 5 — Kepler-sector checkbox & swept-area readout styles
+     ============================================================ */
+
+  /* checkbox row in the Controls card */
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;                 /* sits below the speed slider */
+    padding: 10px 12px;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    background: #ffffff05;
+    cursor: pointer;
+    font-size: 0.88rem;
+    user-select: none;
+  }
+  .check-row:hover { border-color: var(--accent); }
+  .check-row input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--accent);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .check-hint {
+    margin-top: 8px;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    color: var(--text-faint);
+  }
+
+  /* swept-area readout in the Live Data card */
+  .kepler-block { margin-top: 12px; }
+  .kepler-caption {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+  .sector-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.8rem;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+  }
+  .sector-row + .sector-row { margin-top: 2px; }
+  .swatch {
+    width: 16px;
+    height: 10px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  /* the two alternating sector colors (match the canvas fills) */
+  .swatch.sa { background: rgba(77, 163, 255, 0.50); }
+  .swatch.sb { background: rgba(255, 210, 87, 0.45); }
+  .sector-label { color: var(--text-dim); flex: 1; }
+  .sector-value {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--success);
+  }
+  .sector-row.progress .sector-label,
+  .sector-row.progress .sector-value { color: var(--accent); }
+  .kepler-expected {
+    margin-top: 8px;
+    font-size: 0.72rem;
+    color: var(--text-faint);
+  }
+  .kepler-expected .mono {
+    font-family: var(--font-mono);
+    color: var(--text-dim);
+  }
+
+  /* ============================================================
+     STEP 6 — Controls (sliders, buttons) & Live Data readouts
+     ============================================================ */
+
+  /* --- Labeled slider with live value + small hint --- */
+  .slider-row { margin-bottom: 14px; }
+
+  .slider-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .slider-head label {
+    font-size: 0.84rem;
+    color: var(--text-dim);
+  }
+  .slider-value {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--accent);
+  }
+  .slider-hint {
+    margin-top: 7px;
+    font-size: 0.72rem;
+    line-height: 1.5;
+    color: var(--text-faint);
+  }
+
+  /* Custom range styling: thin track, accent fill up to the thumb.
+     The fill position is the --fill CSS var, kept current from JS. */
+  .controls input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 5px;
+    margin: 0;
+    border-radius: 3px;
+    background: linear-gradient(90deg,
+      var(--accent) 0%, var(--accent) var(--fill, 50%),
+      #22304f var(--fill, 50%), #22304f 100%);
+    outline: none;
+    cursor: pointer;
+  }
+  .controls input[type="range"]:focus-visible {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .controls input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--bg-panel);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--accent-soft);
+    cursor: grab;
+    transition: transform 0.12s ease;
+  }
+  .controls input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.18); }
+  .controls input[type="range"]::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--bg-panel);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 10px var(--accent-soft);
+    cursor: grab;
+  }
+  .controls input[type="range"]::-moz-range-track {
+    height: 5px;
+    border-radius: 3px;
+    background: #22304f;
+  }
+  .controls input[type="range"]::-moz-range-progress {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--accent);
+  }
+
+  /* --- Planet preset dropdown (top of the Controls card) --- */
+  .controls select {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    color: var(--text);
+    background: var(--bg-panel);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    outline: none;
+    color-scheme: dark;         /* native popup list matches the theme */
+  }
+  .controls select:hover { border-color: var(--accent); }
+  .controls select:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  /* monospace value inside a hint line (expected period, etc.) */
+  .slider-hint .mono {
+    font-family: var(--font-mono);
+    color: var(--text-dim);
+  }
+
+  /* --- Buttons --- */
+  .button-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 9px 14px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: var(--text);
+    background: #ffffff07;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .btn.primary:hover { background: #4da3ff47; }
+
+  /* --- Live Data readout rows: label left, values right --- */
+  .data-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .data-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+  }
+  .data-row:nth-child(even) { background: #ffffff05; }
+  .data-label {
+    font-size: 0.78rem;
+    color: var(--text-dim);
+  }
+  .data-values {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-align: right;
+  }
+  .data-value {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--success);       /* the "live-data green" */
+    white-space: nowrap;
+  }
+  .data-value.sub {
+    font-size: 0.72rem;
+    color: var(--text-dim);
+  }
+
+  /* ============================================================
+     STEP 7 — EQUATIONS CARD
+     Each entry: a small gold caption, a monospace formula "chip",
+     and one short explanatory sentence. Formula lines never wrap —
+     an over-long line scrolls inside its chip instead of breaking
+     the card layout. No external math library: plain HTML/CSS with
+     Unicode (², ³, π, Δ, ½) and <sub>/<sup> for indices.
+     ============================================================ */
+
+  .eq-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .eq-item {
+    padding: 11px 2px 12px;
+    border-bottom: 1px dashed var(--card-border);  /* separates entries */
+  }
+  .eq-item:first-child { padding-top: 2px; }
+  .eq-item:last-child  { border-bottom: none; padding-bottom: 2px; }
+
+  .eq-name {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--sun);            /* gold — matches this card's dot */
+    margin-bottom: 7px;
+  }
+
+  .eq-formula {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1.8;             /* roomy, for the 3-line Verlet block */
+    color: var(--text);
+    text-align: center;
+    white-space: nowrap;          /* never wrap — chip scrolls instead */
+    overflow-x: auto;
+    background: #ffffff05;
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+  }
+  .eq-formula b {                 /* bold symbols denote vectors */
+    font-weight: 700;
+    color: #ffffff;
+  }
+  .eq-formula sub,
+  .eq-formula sup { font-size: 0.68em; }
+
+  /* the single explanatory sentence under each formula */
+  .eq-note {
+    margin-top: 7px;
+    font-size: 0.75rem;
+    line-height: 1.55;
+    color: var(--text-dim);
+  }
+
+  /* symbol key at the bottom of the card */
+  .eq-legend {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--card-border);
+    font-size: 0.7rem;
+    line-height: 1.6;
+    color: var(--text-faint);
+  }
+  .eq-legend b {
+    font-family: var(--font-mono);
+    font-weight: 400;
+    color: var(--text-dim);
+  }
+
+  /* ============================================================
+     RESPONSIVE — panel drops below canvas on narrow screens
+     ============================================================ */
+  @media (max-width: 980px) {
+    main.layout {
+      grid-template-columns: 1fr;   /* single column            */
+    }
+    .canvas-card { min-height: 520px; }  /* room for orbit + chart  */
+    aside.panel  { overflow: visible; }
+  }
+
+  @media (max-width: 560px) {
+    header, main.layout { padding-left: 14px; padding-right: 14px; }
+    header h1   { font-size: 1.25rem; }
+    .canvas-card { min-height: 440px; }
+    #conservationCanvas { height: 72px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- ================= HEADER ================= -->
+  <header>
+    <h1><span class="logo-orbit"></span>Planetary Orbit Simulator</h1>
+    <p class="subtitle">An interactive Kepler &amp; Newton laboratory for undergraduate astronomy</p>
+  </header>
+
+  <!-- ================= MAIN LAYOUT ================= -->
+  <main class="layout">
+
+    <!-- Left: the simulation canvas + conservation diagnostics strip -->
+    <section class="canvas-card" aria-label="Orbit visualization">
+      <canvas id="orbitCanvas"></canvas>
+
+      <!-- Conservation chart: relative energy and angular-momentum error
+           of the current run, (E−E₀)/|E₀| and (L−L₀)/|L₀| per unit mass,
+           over time. Plain canvas, no external libraries. -->
+      <div class="conservation-box">
+        <div class="conservation-head">
+          <span class="conservation-title">Conservation</span>
+          <span class="conservation-legend">
+            <span class="key e"><i></i>(E−E₀)/|E₀|</span>
+            <span class="key l"><i></i>(L−L₀)/|L₀|</span>
+          </span>
+        </div>
+        <canvas id="conservationCanvas"></canvas>
+      </div>
+    </section>
+
+    <!-- Right: control / data / equations panel -->
+    <aside class="panel">
+
+      <!-- Card 1: Controls -->
+      <div class="card controls" id="card-controls">
+        <h2><span class="dot"></span>Controls</h2>
+
+        <!-- Planet preset: sets the semi-major axis a (and e) of the orbit.
+             Kepler's 3rd law (T² ∝ a³) makes the period follow from a alone,
+             so the expected period shown under the dropdown can be compared
+             with the measured Orbital period T in the Live Data card. -->
+        <div class="slider-row">
+          <div class="slider-head">
+            <label for="planetPreset">Planet preset</label>
+            <span class="slider-value" id="presetAValue">a = 1.000 AU</span>
+          </div>
+          <select id="planetPreset">
+            <option value="custom">Custom (a = 1 AU, current slider value)</option>
+            <option value="mercury">Mercury (a = 0.387 AU, e = 0.206)</option>
+            <option value="venus">Venus (a = 0.723 AU, e = 0.007)</option>
+            <option value="earth">Earth (a = 1.000 AU, e = 0.017)</option>
+            <option value="mars">Mars (a = 1.524 AU, e = 0.093)</option>
+          </select>
+          <div class="slider-hint">
+            Expected period: <span class="mono" id="expectedPeriodDays">—</span> days
+            (Kepler's 3rd law: T² ∝ a³) — compare with the measured T in Live Data.
+          </div>
+        </div>
+
+        <!-- Step 6: eccentricity slider — changing e restarts at perihelion -->
+        <div class="slider-row">
+          <div class="slider-head">
+            <label for="eccSlider">Eccentricity e</label>
+            <span class="slider-value" id="eccValue">0.50</span>
+          </div>
+          <input type="range" id="eccSlider" min="0" max="0.85" step="0.001" value="0.5">
+          <div class="slider-hint">Changing e restarts the orbit at perihelion on the new ellipse — the semi-major axis a selected above is kept.</div>
+        </div>
+
+        <!-- Integrator: the numerical scheme advancing the orbit.
+             Switching restarts at perihelion with the SAME a and e, so both
+             schemes run from identical initial conditions and the
+             Conservation chart below the canvas compares them fairly. -->
+        <div class="slider-row">
+          <div class="slider-head">
+            <label for="integratorSelect">Integrator</label>
+            <span class="slider-value" id="integratorValue">2nd order</span>
+          </div>
+          <select id="integratorSelect">
+            <option value="verlet">Velocity Verlet</option>
+            <option value="euler">Explicit Euler</option>
+          </select>
+          <div class="slider-hint">Euler drifts outward and loses energy conservation; Verlet keeps the error bounded.</div>
+        </div>
+
+        <!-- Step 6: play/pause + reset -->
+        <div class="button-row">
+          <button type="button" class="btn primary" id="playPauseBtn">⏸ Pause</button>
+          <button type="button" class="btn" id="resetBtn">↺ Reset</button>
+        </div>
+
+        <!-- Step 6: simulation speed, in simulated days per real second -->
+        <div class="slider-row">
+          <div class="slider-head">
+            <label for="speedSlider">Simulation speed</label>
+            <span class="slider-value" id="speedValue">10 d/s</span>
+          </div>
+          <input type="range" id="speedSlider" min="1" max="60" step="1" value="10">
+          <div class="slider-hint">Simulated days of orbital time per real second.</div>
+        </div>
+
+        <!-- Step 5: Kepler's 2nd law visualization toggle -->
+        <label class="check-row" for="keplerToggle">
+          <input type="checkbox" id="keplerToggle" checked>
+          <span>Show Kepler sectors</span>
+        </label>
+        <div class="check-hint">
+          Shades the area the Sun–planet line sweeps in each of 12 equal time
+          intervals Δt = T/12 — equal areas in equal times (Kepler's 2nd law).
+          The Live Data card lists the swept areas in AU².
+        </div>
+      </div>
+
+      <!-- Card 2: Live Data -->
+      <div class="card data" id="card-data">
+        <h2><span class="dot"></span>Live Data</h2>
+
+        <!-- Step 6: real-time readouts — every quantity in SI and AU/days -->
+        <div class="data-list">
+          <div class="data-row">
+            <span class="data-label">Orbital period T</span>
+            <span class="data-values">
+              <span class="data-value" id="dataTs">—</span>
+              <span class="data-value sub" id="dataTd">—</span>
+            </span>
+          </div>
+          <div class="data-row">
+            <span class="data-label">Semi-major axis a</span>
+            <span class="data-values">
+              <span class="data-value" id="dataAm">—</span>
+              <span class="data-value sub" id="dataAau">—</span>
+            </span>
+          </div>
+          <div class="data-row">
+            <span class="data-label">Distance r</span>
+            <span class="data-values">
+              <span class="data-value" id="dataRm">—</span>
+              <span class="data-value sub" id="dataRau">—</span>
+            </span>
+          </div>
+          <div class="data-row">
+            <span class="data-label">Speed v</span>
+            <span class="data-values">
+              <span class="data-value" id="dataVms">—</span>
+              <span class="data-value sub" id="dataVau">—</span>
+            </span>
+          </div>
+          <div class="data-row">
+            <span class="data-label">Elapsed time</span>
+            <span class="data-values">
+              <span class="data-value" id="dataElapsed">—</span>
+            </span>
+          </div>
+          <div class="data-row">
+            <span class="data-label">Energy error |(E−E₀)/E₀|</span>
+            <span class="data-values">
+              <span class="data-value" id="dataEnergyErr">—</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Step 5: numerically computed sector areas (Kepler's 2nd law) -->
+        <div class="kepler-block" id="keplerBlock">
+          <div class="kepler-caption">Sector areas · Δt = T/12 · Kepler's 2nd law</div>
+          <div id="sectorRows"></div>
+          <div class="kepler-expected">theory: every Δt sweeps π·a·b/N ≈ <span id="sectorExpected" class="mono">—</span></div>
+        </div>
+      </div>
+
+      <!-- Card 2b: Kepler III lab — one row per completed orbit -->
+      <div class="card data" id="card-kepler-lab">
+        <h2><span class="dot"></span>Kepler III Lab</h2>
+
+        <div class="lab-hint">
+          Each time the planet returns to perihelion, one row is recorded with
+          the MEASURED period T. If Kepler's third law holds (T² ∝ a³), the
+          last column is the same constant ≈ 1.334×10⁵ days²/AU³ for every row.
+        </div>
+
+        <table class="lab-table" id="keplerLabTable">
+          <thead>
+            <tr>
+              <th>Preset</th>
+              <th>a (AU)</th>
+              <th>T (days)</th>
+              <th>T²/a³ (d²/AU³)</th>
+            </tr>
+          </thead>
+          <tbody id="keplerLabBody"></tbody>
+        </table>
+
+        <div class="lab-mean">
+          mean T²/a³ = <span class="mono" id="keplerLabMean">—</span> days²/AU³
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="btn" id="labClearBtn">🗑 Clear table</button>
+          <button type="button" class="btn" id="labCsvBtn">⬇ Download CSV</button>
+        </div>
+      </div>
+
+      <!-- Card 3: Equations (Step 7) — the physics and numerics behind
+           the simulation, formatted with plain HTML/CSS + Unicode.
+           One short explanatory sentence sits under each formula. -->
+      <div class="card eq" id="card-equations">
+        <h2><span class="dot"></span>Equations</h2>
+
+        <div class="eq-list">
+
+          <!-- Newton's law of gravitation (evaluated every Verlet step) -->
+          <div class="eq-item">
+            <div class="eq-name">Newton — Law of Gravitation</div>
+            <div class="eq-formula"><b>a</b> = −GM·<b>r</b> / r³</div>
+            <div class="eq-note">The Sun's pull on the planet: the acceleration always points from the planet toward the Sun (the focus), with magnitude GM/r².</div>
+          </div>
+
+          <!-- Vis-viva (sets the launch speed at perihelion) -->
+          <div class="eq-item">
+            <div class="eq-name">Vis-viva Equation</div>
+            <div class="eq-formula">v² = GM (2/r − 1/a)</div>
+            <div class="eq-note">Gives the speed at any distance r on an orbit with semi-major axis a — fastest at perihelion, slowest at aphelion.</div>
+          </div>
+
+          <!-- Kepler's third law (sets the period) -->
+          <div class="eq-item">
+            <div class="eq-name">Kepler — Third Law</div>
+            <div class="eq-formula">T² = 4π² a³ / (GM)</div>
+            <div class="eq-note">The period depends only on a (T² ∝ a³): pick a planet preset and compare the expected period under the dropdown with the measured T in the Live Data card.</div>
+          </div>
+
+          <!-- Apsidal distances (the two ring markers on the canvas) -->
+          <div class="eq-item">
+            <div class="eq-name">Perihelion &amp; Aphelion</div>
+            <div class="eq-formula">r<sub>p</sub> = a(1−e) &nbsp;·&nbsp; r<sub>a</sub> = a(1+e)</div>
+            <div class="eq-note">Closest and farthest distances from the Sun; at e = 0 they become equal — a circle with r = a (try the slider).</div>
+          </div>
+
+          <!-- Velocity Verlet (the integrator, one fixed step) -->
+          <div class="eq-item">
+            <div class="eq-name">Velocity Verlet — Step (Δt = 1 h)</div>
+            <div class="eq-formula"><b>r</b>(t+Δt) = <b>r</b>(t) + <b>v</b>(t)Δt + ½<b>a</b>(t)Δt²<br><b>a</b>(t+Δt) = <b>a</b>(<b>r</b>(t+Δt)) &nbsp;(Newton)<br><b>v</b>(t+Δt) = <b>v</b>(t) + ½(<b>a</b>(t) + <b>a</b>(t+Δt))Δt</div>
+            <div class="eq-note">The symplectic integrator behind the animation — drift, re-evaluate the force, kick — it keeps energy and angular momentum bounded so the orbit stays closed.</div>
+          </div>
+
+        </div>
+
+        <!-- symbol key -->
+        <div class="eq-legend"><b>r</b>, <b>v</b>, <b>a</b> — vectors (r = |<b>r</b>| is the distance) · G — gravitational constant · M — Sun's mass · a — semi-major axis · e — eccentricity</div>
+      </div>
+
+    </aside>
+  </main>
+
+  <script>
+    /* ============================================================
+       STEP 1 — HiDPI-aware canvas sizing (no physics yet)
+       ------------------------------------------------------------
+       The canvas is stretched with CSS (width:100%; height:100%),
+       but its internal pixel buffer must be sized to the CSS size
+       multiplied by devicePixelRatio, otherwise lines look blurry
+       on retina / high-DPI displays. We re-measure on every
+       window resize using ResizeObserver (more reliable than the
+       window resize event, which misses pure layout changes).
+       ============================================================ */
+
+    const canvas = document.getElementById("orbitCanvas");
+    const ctx = canvas.getContext("2d");
+
+    let cssWidth = 0;   // canvas size in CSS pixels
+    let cssHeight = 0;
+
+    function fitCanvasToDisplay() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+
+      cssWidth = Math.max(1, Math.floor(rect.width));
+      cssHeight = Math.max(1, Math.floor(rect.height));
+
+      // Size the backing buffer in device pixels...
+      canvas.width = Math.round(cssWidth * dpr);
+      canvas.height = Math.round(cssHeight * dpr);
+
+      // ...and scale the context so drawing code can keep using
+      // CSS-pixel coordinates regardless of the DPR.
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // Re-fit whenever the card changes size (window resize,
+    // panel wrapping to a new row, orientation change, ...).
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(fitCanvasToDisplay).observe(canvas);
+    } else {
+      window.addEventListener("resize", fitCanvasToDisplay);
+    }
+
+    // Initial fit once layout has settled.
+    requestAnimationFrame(fitCanvasToDisplay);
+
+    fitCanvasToDisplay();
+
+    /* ============================================================
+       STEP 2 — ORBITAL PHYSICS ENGINE (SI units)
+       ------------------------------------------------------------
+       Pure physics: constants, initial conditions at perihelion,
+       Newtonian acceleration, Velocity Verlet integration, and a
+       fixed-timestep advance function driven by the frame loop in
+       step 3. The rendering layer only READS this state.
+       ============================================================ */
+
+    /* --- Physical constants (SI) --- */
+    const G     = 6.67430e-11;  // gravitational constant  [m^3 kg^-1 s^-2]
+    const M_SUN = 1.989e30;     // mass of the Sun        [kg]
+    const AU    = 1.496e11;     // astronomical unit       [m]
+    const MU    = G * M_SUN;    // gravitational parameter mu = G*M_sun [m^3 s^-2]
+                                // (M_sun >> m_planet, so mu is effectively
+                                //  constant and we never need the planet's mass)
+
+    /* --- Orbit definition --- */
+    /* a — semi-major axis [m]. Now a VARIABLE: the planet-preset dropdown
+       in the Controls card sets it (Mercury 0.387 AU … Mars 1.524 AU); the
+       default "custom" orbit keeps a = 1 AU. Everything that depends on a
+       reads this variable live each frame: the vis-viva launch speed, the
+       period T (Kepler's 3rd law), the apsidal distances, the Kepler sector
+       areas π·a·b/N and the canvas auto-fit scale. */
+    let semiMajorAxis = 1 * AU;
+    let eccentricity  = 0.5;   // e — variable, driven by the eccentricity slider
+                               //     (e=0 circle, e→1 long thin ellipse)
+
+    /* --- Planet presets (a in AU, e dimensionless) ---
+       "custom" pins a back to 1 AU and keeps the slider's current e
+       (e = null means "leave the slider value alone"); each real planet
+       fixes both a and e. */
+    const PLANET_PRESETS = {
+      custom:  { aAU: 1.000, e: null },
+      mercury: { aAU: 0.387, e: 0.206 },
+      venus:   { aAU: 0.723, e: 0.007 },
+      earth:   { aAU: 1.000, e: 0.017 },
+      mars:    { aAU: 1.524, e: 0.093 }
+    };
+
+    /* --- Integration settings --- */
+    const DT = 3600;                 // fixed physics timestep: 1 hour [s]
+    const MAX_STEPS_PER_FRAME = 500; // clamp so a background-tab stall can't
+                                     // trigger a huge catch-up burst
+
+    /* --- Simulation state --- */
+    // Kepler's 1st law: the Sun sits at one FOCUS of the ellipse, not at
+    // its centre. That focus is the origin and the Sun never moves.
+    const sun    = { x: 0, y: 0 };
+    const planet = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 };
+
+    let simTime         = 0;   // elapsed simulated time [s]
+    let timeScale       = 10;  // simulated DAYS per real second (slider later)
+    let timeAccumulator = 0;   // sub-step carry between frames [s]
+    let stepCount       = 0;   // total Verlet steps taken (console stats)
+
+    /* ============================================================
+       NEWTON'S LAW OF UNIVERSAL GRAVITATION
+       ------------------------------------------------------------
+       Scalar form:  F = G * m1 * m2 / r^2  (attraction along the
+       line joining the two bodies). For a planet orbiting the Sun
+       (M >> m), dividing by the planet's mass gives its
+       acceleration in vector form:
+
+           a_vec = -mu * r_vec / |r|^3
+
+       where r_vec points from the Sun to the planet. The vector
+       r_vec/|r|^3 carries both the magnitude (mu/|r|^2) and the
+       direction (inward, toward the focus) in one expression,
+       which is exactly what an integrator needs per step.
+       ============================================================ */
+    function accelerationAt(x, y) {
+      const dx = x - sun.x;               // r_vec = planet - Sun
+      const dy = y - sun.y;               // (Sun is fixed at the focus/origin)
+      const r2 = dx * dx + dy * dy;       // |r|^2
+      const r  = Math.sqrt(r2);           // |r|
+      const invR3 = 1 / (r2 * r);         // 1/|r|^3
+      return { ax: -MU * dx * invR3, ay: -MU * dy * invR3 };
+    }
+
+    /* ============================================================
+       INITIAL CONDITIONS — planet starts at perihelion
+       ------------------------------------------------------------
+       VIS-VIVA EQUATION
+
+           v = sqrt( mu * (2/r - 1/a) )
+
+       It follows from conservation of specific orbital energy,
+       eps = v^2/2 - mu/r = -mu/(2a)  (negative for a bound
+       ellipse), and links the instantaneous speed v to the
+       current distance r and the semi-major axis a. At
+       perihelion r = r_p = a(1-e), so
+
+           v_p = sqrt( mu * (2/(a(1-e)) - 1/a) )
+               = sqrt( mu * (1+e) / (a*(1-e)) )
+
+       With the planet on the +x axis at perihelion, its velocity
+       is purely tangential (+y) for a counter-clockwise orbit.
+       ============================================================ */
+    function resetOrbit() {
+      const a = semiMajorAxis;
+      const e = eccentricity;
+
+      // A new orbit (new a and/or new e) starts a fresh energy budget:
+      // the theoretical reference E0 = −μ/(2a) follows the semi-major axis.
+      E0 = -MU / (2 * a);
+      const rPeri = a * (1 - e);                             // a(1-e)
+      const vPeri = Math.sqrt(MU * (1 + e) / (a * (1 - e))); // vis-viva at r_p
+
+      // Reference angular momentum for the Conservation chart: at
+      // perihelion r ⊥ v, so L0 = r_p·v_p exactly (per unit mass).
+      L0 = rPeri * vPeri;
+
+      planet.x  = rPeri;    // position (r_p, 0): perihelion on +x axis
+      planet.y  = 0;
+      planet.vx = 0;        // at the apsides the velocity is purely tangential
+      planet.vy = vPeri;    // counter-clockwise motion
+
+      // cache the initial acceleration so Verlet can start cleanly
+      const acc = accelerationAt(planet.x, planet.y);
+      planet.ax = acc.ax;
+      planet.ay = acc.ay;
+
+      simTime         = 0;
+      stepCount       = 0;
+      timeAccumulator = 0;
+
+      // Step 5: a fresh orbit also restarts Kepler-sector tracking so
+      // interval boundaries stay aligned to multiples of T/12.
+      resetKeplerSectors();
+
+      // The Conservation chart tracks the CURRENT run only: restart it
+      // from a single exact-zero sample at t = 0.
+      resetRunSamples();
+
+      // The Kepler III lab re-anchors its period measurement to this
+      // run's own perihelion start (existing table rows are kept).
+      resetKeplerLabTracking();
+    }
+
+    /* ============================================================
+       VELOCITY VERLET INTEGRATOR (fixed timestep dt)
+       ------------------------------------------------------------
+           x(t+dt) = x(t) + v(t)*dt + 0.5*a(t)*dt^2
+           a(t+dt) = a( x(t+dt) )                       (Newton)
+           v(t+dt) = v(t) + 0.5*( a(t) + a(t+dt) )*dt
+
+       WHY VERLET AND NOT EULER?
+       - Velocity Verlet is SYMPLECTIC: it nearly preserves the
+         Hamiltonian structure of the two-body problem. Its error
+         in orbital energy stays bounded and oscillates instead of
+         accumulating, so the orbit stays closed for millions of
+         steps — exactly what a long-running animation needs.
+       - Plain explicit Euler adds a bit of energy EVERY step:
+         the ellipse slowly spirals outward until the planet
+         escapes. Even "half-corrected" Euler is only 1st order.
+       - Verlet is time-reversible and 2nd-order accurate (local
+         position error ~ dt^3), yet cheap: because the Sun is
+         fixed, each step needs just ONE new acceleration
+         evaluation — the previous one is cached in planet.ax/ay.
+       ============================================================ */
+    function velocityVerletStep(dt) {
+      // 1) drift — position update using the cached acceleration a(t)
+      const halfDt  = 0.5 * dt;
+      const halfDt2 = halfDt * dt;
+      planet.x += planet.vx * dt + planet.ax * halfDt2;
+      planet.y += planet.vy * dt + planet.ay * halfDt2;
+
+      // 2) Newton's law at the NEW position → a(t+dt)
+      const newAcc = accelerationAt(planet.x, planet.y);
+
+      // 3) kick — velocity update with the mean of old and new acc
+      planet.vx += (planet.ax + newAcc.ax) * halfDt;
+      planet.vy += (planet.ay + newAcc.ay) * halfDt;
+
+      // cache a(t+dt) for the next step
+      planet.ax = newAcc.ax;
+      planet.ay = newAcc.ay;
+    }
+
+    /* ============================================================
+       EXPLICIT EULER INTEGRATOR (the "wrong" scheme, for comparison)
+       ------------------------------------------------------------
+            r(t+dt) = r(t) + v(t)·dt
+            v(t+dt) = v(t) + a(r(t))·dt        (Newton, OLD position)
+
+       1st-order, NOT symplectic: every step pumps a little energy
+       into the orbit, so the ellipse spirals outward and the energy
+       error grows without bound — exactly what the Conservation chart
+       below the canvas makes visible. Kept selectable so students can
+       compare it against Velocity Verlet from identical initial
+       conditions (same a, e and perihelion start).
+       Both integrators share the same cached-acceleration contract:
+       on ENTRY planet.ax/ay hold a(r(t)), on EXIT a(r(t+dt)).
+       ============================================================ */
+    function explicitEulerStep(dt) {
+      // 1) position advances with the OLD velocity
+      planet.x += planet.vx * dt;
+      planet.y += planet.vy * dt;
+
+      // 2) velocity advances with the OLD (cached) acceleration a(r(t))
+      planet.vx += planet.ax * dt;
+      planet.vy += planet.ay * dt;
+
+      // 3) Newton's law at the NEW position, cached for the next step
+      const newAcc = accelerationAt(planet.x, planet.y);
+      planet.ax = newAcc.ax;
+      planet.ay = newAcc.ay;
+    }
+
+    /* --- Integration scheme selector: "verlet" (default) or "euler".
+           advanceSimulation() calls integrateStep() so the scheme can
+           be switched live from the Controls card or sim.set(). --- */
+    let integrator = "verlet";
+
+    function integrateStep(dt) {
+      if (integrator === "euler") explicitEulerStep(dt);
+      else                        velocityVerletStep(dt);
+    }
+
+    /* ============================================================
+       KEPLER'S THIRD LAW & APSIDAL DISTANCES
+       ------------------------------------------------------------
+       T  = 2*pi * sqrt(a^3 / mu)   orbital period of a bound orbit
+       r_p = a(1-e)                 perihelion distance
+       r_a = a(1+e)                 aphelion distance
+       Sanity check: with a = 1 AU this returns T ≈ 365.2 days.
+       ============================================================ */
+    function computeOrbitalElements() {
+      const a = semiMajorAxis;
+      const e = eccentricity;
+      const T  = 2 * Math.PI * Math.sqrt((a * a * a) / MU);
+      return { T: T, rPeri: a * (1 - e), rApo: a * (1 + e) };
+    }
+
+    /* KEPLER'S THIRD LAW — T² ∝ a³: the SQUARE of the orbital period is
+       proportional to the CUBE of the semi-major axis. For orbits around
+       the Sun, T = 2π·√(a³/μ), so a = 1 AU gives T ≈ 365.25 days (one
+       Earth year), Mercury's smaller a = 0.387 AU gives ≈ 88 days, and
+       Mars' a = 1.524 AU gives ≈ 687 days. The "Expected period" line
+       under the planet-preset dropdown shows this theoretical T so
+       students can compare it with the MEASURED period in Live Data. */
+    function expectedPeriodDays() {
+      return computeOrbitalElements().T / 86400;   // Kepler's 3rd law
+    }
+
+    /* Specific orbital energy eps = v^2/2 - mu/r  [J/kg].
+       For a bound Kepler orbit eps = -mu/(2a) exactly; this value
+       staying constant in the console is our proof that the
+       integrator conserves energy over the long run. */
+    function specificOrbitalEnergy() {
+      const v2 = planet.vx * planet.vx + planet.vy * planet.vy;
+      const r  = Math.hypot(planet.x - sun.x, planet.y - sun.y);
+      return 0.5 * v2 - MU / r;
+    }
+
+    /* --- Advance the simulation over one rendered frame ---
+       timeScale is simulated DAYS per real second, so the frame's
+       simulated time budget is timeScale * 86400 * realDt seconds.
+       We run it as several fixed DT substeps; any leftover seconds
+       smaller than DT are carried to the next frame so no drift
+       accumulates from frame-time rounding. */
+    function advanceSimulation(realDtSeconds) {
+      timeAccumulator += timeScale * 86400 * realDtSeconds;
+
+      let steps = 0;
+      while (timeAccumulator >= DT && steps < MAX_STEPS_PER_FRAME) {
+        integrateStep(DT);       // Verlet (default) or Euler, per selector
+        simTime  += DT;
+        stepCount++;
+        recordKeplerPoint();      // step 5: sector bookkeeping (cheap)
+        recordRunSample();        // conservation chart + CSV export: state
+        trackPerihelionPassage(); // Kepler III lab: detect completed orbits
+        timeAccumulator -= DT;
+        steps++;
+      }
+      // if the safety clamp fired, drop the backlog instead of growing it
+      if (steps === MAX_STEPS_PER_FRAME) timeAccumulator = 0;
+
+      // console status line every 2000 Verlet steps
+      if (Math.floor(stepCount / 2000) !== Math.floor((stepCount - steps) / 2000)) {
+        logStatus();
+      }
+    }
+
+    /* --- Console diagnostics (verification happens here, no images) --- */
+    function logStatus() {
+      const el      = computeOrbitalElements();
+      const r       = Math.hypot(planet.x - sun.x, planet.y - sun.y);
+      const v       = Math.hypot(planet.vx, planet.vy);
+      const eps     = specificOrbitalEnergy();
+      const epsExact = E0;                   // theoretical value (step 6 const)
+      const drift   = Math.abs((eps - epsExact) / epsExact) * 100;
+
+      // Specific angular momentum h = |r_vec × v_vec| — Kepler's 2nd law
+      // in one number: the areal velocity is dA/dt = h/2, so h staying
+      // constant IS the equal-areas law (see the step 5 block comment).
+      const h      = Math.abs(planet.x * planet.vy - planet.y * planet.vx);
+      const hExact = Math.sqrt(MU * semiMajorAxis * (1 - eccentricity * eccentricity));
+      const hDrift = Math.abs((h - hExact) / hExact) * 100;
+
+      console.log(
+        "[sim] t=" + (simTime / 86400).toFixed(2) + "d" +
+        "  steps=" + stepCount +
+        "  r=" + (r / AU).toFixed(4) + " AU" +
+        "  v=" + v.toFixed(0) + " m/s" +
+        "  eps=" + eps.toExponential(6) +
+        " (exact " + epsExact.toExponential(6) + ", drift " + drift.toFixed(4) + "%)" +
+        "  h=" + h.toExponential(4) + " m²/s" +
+        " (exact " + hExact.toExponential(4) + ", drift " + hDrift.toFixed(4) + "%)" +
+        "  T=" + (el.T / 86400).toFixed(2) + "d"
+      );
+    }
+
+    /* ============================================================
+       STEP 3 — CANVAS RENDERING (world → screen transform)
+       ------------------------------------------------------------
+       Drawing only: this layer never mutates the physics state.
+       The world frame is metres with the Sun fixed at the origin,
+       which is one FOCUS of the ellipse — never its centre. The
+       transform maps metres → pixels so the orbit's bounding box
+       always fits with a margin, which automatically places the
+       Sun a·e to the right of the ellipse centre, exactly where
+       Kepler's 1st law puts it.
+       ============================================================ */
+
+    const TAU       = Math.PI * 2;
+    const MARGIN_PX = 46;   // empty space kept around the orbit [px]
+    const FONT_MONO = "10px 'Cascadia Code', 'Consolas', monospace";
+    const FONT_UI   = "11px 'Segoe UI', system-ui, sans-serif";
+
+    /* --- The view: screen = (offX + x·scale, offY − y·scale).
+           Recomputed every frame so window resizes and eccentricity
+           changes from the console (sim.set) apply instantly. --- */
+    const view = { scale: 1, offX: 0, offY: 0 };
+
+    function updateView() {
+      const a = semiMajorAxis;
+      const b = a * Math.sqrt(1 - eccentricity * eccentricity); // semi-minor
+
+      // Ellipse geometry: centre (−a·e, 0), so x spans [−a(1+e), a(1−e)]
+      // (total width 2a) and y spans [−b, b] (total height 2b).
+      view.scale = Math.min(
+        Math.max(1, cssWidth  - 2 * MARGIN_PX) / (2 * a),
+        Math.max(1, cssHeight - 2 * MARGIN_PX) / (2 * b)
+      );
+
+      // Centre the orbit's bounding box on the canvas. The box centre
+      // sits at world (−a·e, 0), LEFT of the Sun — so the Sun is drawn
+      // at the focus, a·e·scale right of the canvas centre.
+      view.offX = cssWidth / 2 + a * eccentricity * view.scale;
+      view.offY = cssHeight / 2;
+    }
+
+    /* metres → CSS pixels; y is flipped so +y points up in the world */
+    function w2sX(x) { return view.offX + x * view.scale; }
+    function w2sY(y) { return view.offY - y * view.scale; }
+
+    /* ============================================================
+       GRID — light coordinate lines, axes labelled in AU
+       ============================================================ */
+    const GRID_STEPS_AU = [0.1, 0.25, 0.5, 1, 2, 5, 10];
+
+    function fmtAU(v) { return String(Math.round(v * 100) / 100); }
+
+    function drawGrid() {
+      // pick a step that keeps at least ~55 px between grid lines
+      const pxPerAU = AU * view.scale;
+      let stepAU = GRID_STEPS_AU[GRID_STEPS_AU.length - 1];
+      for (let i = 0; i < GRID_STEPS_AU.length; i++) {
+        if (GRID_STEPS_AU[i] * pxPerAU >= 55) { stepAU = GRID_STEPS_AU[i]; break; }
+      }
+      const step = stepAU * AU;                                   // [m]
+
+      // visible world rectangle
+      const xMin = -view.offX / view.scale;
+      const xMax = (cssWidth - view.offX) / view.scale;
+      const yMax =  view.offY / view.scale;
+      const yMin = (view.offY - cssHeight) / view.scale;
+
+      const axisX = w2sX(0);   // y-axis: the line x = 0
+      const axisY = w2sY(0);   // x-axis: the line y = 0
+
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.font = FONT_MONO;
+
+      // vertical lines (x = k·step); k = 0 is the y-axis itself
+      for (let k = Math.ceil(xMin / step); k <= Math.floor(xMax / step); k++) {
+        const sx = Math.round(w2sX(k * step)) + 0.5;
+        ctx.strokeStyle = (k === 0) ? "rgba(232, 237, 247, 0.25)"
+                                    : "rgba(147, 160, 186, 0.10)";
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, cssHeight);
+        ctx.stroke();
+        if (k !== 0) {
+          ctx.fillStyle = "rgba(147, 160, 186, 0.75)";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+          ctx.fillText(fmtAU(k * stepAU), sx, axisY + 5);
+        }
+      }
+
+      // horizontal lines (y = k·step); k = 0 is the x-axis itself
+      for (let k = Math.ceil(yMin / step); k <= Math.floor(yMax / step); k++) {
+        const sy = Math.round(w2sY(k * step)) + 0.5;
+        ctx.strokeStyle = (k === 0) ? "rgba(232, 237, 247, 0.25)"
+                                    : "rgba(147, 160, 186, 0.10)";
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(cssWidth, sy);
+        ctx.stroke();
+        if (k !== 0) {
+          ctx.fillStyle = "rgba(147, 160, 186, 0.75)";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(fmtAU(k * stepAU), axisX - 6, sy);
+        }
+      }
+
+      // axis titles
+      ctx.fillStyle = "rgba(93, 106, 133, 0.9)";
+      ctx.textAlign = "right";  ctx.textBaseline = "top";
+      ctx.fillText("x (AU)", cssWidth - 8, axisY + 16);
+
+      // "y (AU)" sits at the top of the y-axis — unless the corner
+      // legend (drawn later, top-left) would cover it on a narrow
+      // canvas where the axis lies near the left edge; then the
+      // label drops just below the legend box instead.
+      ctx.font = FONT_MONO;               // legendBox() measures with FONT_UI
+      const lb = legendBox();
+      const yLabelY = (axisX + 6 < lb.x + lb.w) ? lb.y + lb.h + 8 : 6;
+      ctx.textAlign = "left";   ctx.textBaseline = "top";
+      ctx.fillText("y (AU)", axisX + 6, yLabelY);
+
+      ctx.restore();
+    }
+
+    /* ============================================================
+       THEORETICAL ELLIPSE — thin dashed reference curve.
+       Centre (−a·e, 0), radii a × b, Sun at the focus. The
+       simulated planet should ride exactly on this line.
+       ============================================================ */
+    function drawOrbitEllipse() {
+      const a = semiMajorAxis;
+      const b = a * Math.sqrt(1 - eccentricity * eccentricity);
+      ctx.save();
+      ctx.setLineDash([7, 8]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(147, 160, 186, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(w2sX(-a * eccentricity), w2sY(0),
+                  a * view.scale, b * view.scale, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    /* ============================================================
+       TRAIL — short fading tail behind the planet.
+       Points are stored in world metres with the sim time they were
+       sampled at; anything older than 1/12 of the period is dropped,
+       so the trail always spans ~30° of orbit whatever the time
+       scale. World storage keeps it valid across view rescales.
+       ============================================================ */
+    const TRAIL_FRACTION   = 1 / 12;  // trail length as a fraction of T
+    const TRAIL_MAX_POINTS = 480;     // hard cap (paused / slow motion)
+    const trail = [];
+
+    function pushTrailPoint() {
+      const last = trail[trail.length - 1];
+      if (!last || Math.hypot(planet.x - last.x, planet.y - last.y) > 0) {
+        trail.push({ x: planet.x, y: planet.y, t: simTime });
+      }
+      const cutoff = simTime - computeOrbitalElements().T * TRAIL_FRACTION;
+      while (trail.length > 1 && trail[0].t < cutoff) trail.shift();
+      while (trail.length > TRAIL_MAX_POINTS) trail.shift();
+    }
+
+    function drawTrail() {
+      if (trail.length < 2) return;
+      ctx.save();
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      for (let i = 1; i < trail.length; i++) {
+        const t = i / (trail.length - 1);        // 0 = oldest … 1 = newest
+        ctx.strokeStyle = "rgba(77, 163, 255, " + (t * t * 0.9).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(w2sX(trail[i - 1].x), w2sY(trail[i - 1].y));
+        ctx.lineTo(w2sX(trail[i].x), w2sY(trail[i].y));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /* ============================================================
+       SUN — glowing yellow disc at the origin (the focus)
+       ============================================================ */
+    function drawSun() {
+      const sx = w2sX(sun.x), sy = w2sY(sun.y);
+      const r = 9;
+
+      ctx.save();
+      const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 5.5);
+      glow.addColorStop(0.0, "rgba(255, 210, 87, 0.55)");
+      glow.addColorStop(0.3, "rgba(255, 190, 64, 0.16)");
+      glow.addColorStop(1.0, "rgba(255, 190, 64, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(sx, sy, r * 5.5, 0, TAU); ctx.fill();
+
+      ctx.fillStyle = "#ffd257";
+      ctx.shadowColor = "rgba(255, 210, 87, 0.9)";
+      ctx.shadowBlur = 18;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    /* ============================================================
+       PLANET — blue disc at the current simulated position
+       ============================================================ */
+    function drawPlanet() {
+      const sx = w2sX(planet.x), sy = w2sY(planet.y);
+
+      ctx.save();
+      const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, 16);
+      glow.addColorStop(0, "rgba(77, 163, 255, 0.45)");
+      glow.addColorStop(1, "rgba(77, 163, 255, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(sx, sy, 16, 0, TAU); ctx.fill();
+
+      ctx.fillStyle = "#4da3ff";
+      ctx.shadowColor = "rgba(77, 163, 255, 0.8)";
+      ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(sx, sy, 6, 0, TAU); ctx.fill();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(230, 242, 255, 0.7)";   // small lit highlight
+      ctx.beginPath(); ctx.arc(sx - 1.8, sy - 1.8, 1.8, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    /* ============================================================
+       STEP 4 — INSTANTANEOUS STATE VECTORS AT THE PLANET
+       ------------------------------------------------------------
+       Draws the planet's instantaneous velocity (green) and
+       acceleration (red) as arrows rooted at the planet, plus a
+       small legend in the corner of the canvas.
+
+       SCALING CHOICE — why each arrow is normalized by its own
+       perihelion (maximum) value:
+       1. SI magnitudes cannot be drawn directly (v ~ 10^4 m/s,
+          a ~ 10^-3 m/s^2) and the two quantities differ by many
+          orders of magnitude, so no single metres→pixels factor
+          could keep both visible. Each vector gets its OWN scale.
+       2. The reference for each scale is the MAXIMUM the quantity
+          attains anywhere on the current orbit. By vis-viva,
+          v(r) = sqrt(mu(2/r − 1/a)) is largest at the smallest r,
+          and by the inverse-square law so is |a| = mu/r^2 — both
+          peak at perihelion, r_p = a(1−e):
+              v_max = sqrt(mu (1+e) / (a(1−e)))
+              a_max = mu / (a(1−e))^2
+          Mapping the longest on-screen arrow to these maxima makes
+          every other arrow length strictly PROPORTIONAL to its true
+          magnitude: the planet visibly speeds up toward perihelion
+          and slows toward aphelion (Kepler's 2nd law made visible),
+          and the acceleration arrow visibly strengthens near the Sun.
+       3. A minimum-length floor (VEC_MIN_PX) keeps the smallest
+          arrows — e.g. the acceleration at aphelion, only
+          ((1−e)/(1+e))^2 of its peak — from collapsing into an
+          invisible dot. Proportionality is sacrificed only below
+          that floor, never above it.
+       4. The maximum arrow length is a fraction of the canvas size,
+          so the vectors stay readable at any window size yet never
+          dwarf the orbit itself.
+       ============================================================ */
+
+    const VEC_MIN_PX  = 14;          // floor: shortest visible arrow [px]
+    const VEC_V_COLOR = "#38d996";   // velocity    — green (CSS --success)
+    const VEC_A_COLOR = "#ff6b6b";   // acceleration— red   (CSS --danger)
+
+    /* Longest arrow we ever draw: ~30% of the smaller canvas
+       dimension, with an 80 px floor for very small windows. */
+    function vecMaxLenPx() {
+      return Math.max(80, Math.min(cssWidth, cssHeight) * 0.30);
+    }
+
+    /* Peak |v| and |a| on the current orbit (both occur at
+       perihelion); recomputed live so eccentricity changes via
+       sim.set() rescale the arrows on the next frame. */
+    function perihelionRefs() {
+      const rPeri = semiMajorAxis * (1 - eccentricity);   // a(1−e)
+      return {
+        v: Math.sqrt(MU * (1 + eccentricity) / rPeri),      // vis-viva
+        a: MU / (rPeri * rPeri)                             // inverse-square
+      };
+    }
+
+    /* --- Arrow primitive: round shaft + filled triangular head --- */
+    function drawArrow(x0, y0, x1, y1, color, width) {
+      const angle    = Math.atan2(y1 - y0, x1 - x0);
+      const headLen  = Math.max(7, width * 3);  // head scales with shaft
+      const headHalf = Math.PI / 7;             // ≈26° half-angle
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle   = color;
+      ctx.lineWidth   = width;
+      ctx.lineCap     = "round";
+      ctx.beginPath();                          // shaft
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.beginPath();                          // head at the tip
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x1 - headLen * Math.cos(angle - headHalf),
+                 y1 - headLen * Math.sin(angle - headHalf));
+      ctx.lineTo(x1 - headLen * Math.cos(angle + headHalf),
+                 y1 - headLen * Math.sin(angle + headHalf));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* --- The two instantaneous vectors, rooted at the planet ---
+       Screen direction = world direction with y flipped (w2sY
+       mirrors +y upward), so the arrows point the way the
+       quantities truly act: v along the motion, a from the planet
+       straight toward the Sun at the focus. Length follows the
+       proportional scheme described in the block comment above:
+       len = maxLen · (|q| / q_max), floored at VEC_MIN_PX. */
+    function drawStateVectors() {
+      const v    = Math.hypot(planet.vx, planet.vy);  // |v| now [m/s]
+      const aMag = Math.hypot(planet.ax, planet.ay);  // |a| now [m/s^2]
+      const refs   = perihelionRefs();
+      const maxLen = vecMaxLenPx();
+
+      const px = w2sX(planet.x);
+      const py = w2sY(planet.y);
+
+      if (v > 0) {   // velocity arrow (green), tangential to the orbit
+        const len = Math.max(VEC_MIN_PX, maxLen * v / refs.v);
+        drawArrow(px, py, px + (planet.vx / v) * len,
+                           py - (planet.vy / v) * len, VEC_V_COLOR, 2.5);
+      }
+      if (aMag > 0) {   // acceleration arrow (red), toward the Sun
+        const len = Math.max(VEC_MIN_PX, maxLen * aMag / refs.a);
+        drawArrow(px, py, px + (planet.ax / aMag) * len,
+                           py - (planet.ay / aMag) * len, VEC_A_COLOR, 2.5);
+      }
+    }
+
+    /* --- Shared legend geometry: the corner panel's rectangle,
+        measured from the actual label text so nothing is ever
+        clipped. drawLegend() fills it; drawGrid() reads it so the
+        y-axis title can slide below the panel on narrow canvases
+        where the two would otherwise overlap. --- */
+    function legendBox() {
+      ctx.font = FONT_UI;
+      const labelV = "v — velocity";
+      const labelA = "a — acceleration (points to Sun)";
+      const labelK = "Kepler sectors (Δt = T/12)";
+      let textW = Math.max(ctx.measureText(labelV).width,
+                           ctx.measureText(labelA).width);
+      if (kepler.enabled) textW = Math.max(textW, ctx.measureText(labelK).width);
+      const pad = 8, arrowW = 26, gap = 10, rowH = 20;
+      return {
+        x: 12, y: 12,                          // top-left corner
+        w: pad + arrowW + gap + textW + pad,
+        h: pad * 2 + rowH * (kepler.enabled ? 3 : 2)
+      };
+    }
+
+    /* --- Corner legend: green = velocity v, red = acceleration a
+        (points to the Sun); fills the shared legendBox() rectangle. --- */
+    function drawLegend() {
+      const labelV = "v — velocity";
+      const labelA = "a — acceleration (points to Sun)";
+      const labelK = "Kepler sectors (Δt = T/12)";
+      const showK  = kepler.enabled;          // step 5: sector key row
+
+      ctx.save();
+      ctx.font = FONT_UI;
+      const pad = 8, arrowW = 26, gap = 10, rowH = 20;
+      const { x, y, w, h } = legendBox();      // shared geometry (top-left)
+
+      // translucent panel so the grid doesn't bleed through
+      ctx.fillStyle = "rgba(5, 7, 15, 0.78)";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "rgba(30, 42, 74, 0.9)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      const y1 = y + pad + rowH / 2;           // row centres
+      const y2 = y1 + rowH;
+      const y3 = y2 + rowH;
+
+      drawArrow(x + pad, y1, x + pad + arrowW, y1, VEC_V_COLOR, 2.5);
+      drawArrow(x + pad, y2, x + pad + arrowW, y2, VEC_A_COLOR, 2.5);
+
+      if (showK) {
+        // key for the alternating Kepler-sector fills (step 5)
+        const swW = 11, swH = 10;
+        const swY = y3 - swH / 2;
+        ctx.fillStyle = SECTOR_FILL_A;  ctx.fillRect(x + pad, swY, swW, swH);
+        ctx.fillStyle = SECTOR_FILL_B;  ctx.fillRect(x + pad + swW, swY, swW, swH);
+        ctx.strokeStyle = "rgba(232, 237, 247, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + pad + 0.5, swY + 0.5, swW * 2 - 1, swH - 1);
+      }
+
+      ctx.fillStyle = "rgba(232, 237, 247, 0.92)";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(labelV, x + pad + arrowW + gap, y1);
+      ctx.fillText(labelA, x + pad + arrowW + gap, y2);
+      if (showK) ctx.fillText(labelK, x + pad + arrowW + gap, y3);
+      ctx.restore();
+    }
+
+    /* ============================================================
+       APSIDES — Perihelion / Aphelion markers with distances.
+       Perihelion sits at (+a(1−e), 0), aphelion at (−a(1+e), 0);
+       both lie on the major axis, at the ends of the ellipse.
+       ============================================================ */
+    function drawApsides() {
+      const el = computeOrbitalElements();
+      drawApsis( el.rPeri, "Perihelion", el.rPeri / AU);   // +x side
+      drawApsis(-el.rApo,  "Aphelion",   el.rApo  / AU);   // −x side
+    }
+
+    function drawApsis(worldX, name, distAU) {
+      const sx = w2sX(worldX), sy = w2sY(0);
+
+      ctx.save();
+      // small open ring on the ellipse
+      ctx.strokeStyle = "rgba(232, 237, 247, 0.8)";
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.arc(sx, sy, 4.5, 0, TAU); ctx.stroke();
+
+      // name + distance stacked ABOVE the axis (the grid's tick
+      // labels live below the axis, so they never collide)
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.font = FONT_UI;
+      ctx.fillStyle = "rgba(232, 237, 247, 0.92)";
+      ctx.fillText(name, sx, sy - 22);
+      ctx.font = FONT_MONO;
+      ctx.fillStyle = "rgba(147, 160, 186, 0.95)";
+      ctx.fillText(distAU.toFixed(3) + " AU", sx, sy - 9);
+      ctx.restore();
+    }
+
+    /* ============================================================
+       STEP 5 — KEPLER'S SECOND LAW: EQUAL AREAS IN EQUAL TIMES
+       ------------------------------------------------------------
+       The law: the line joining the Sun to the planet (the "radius
+       vector") sweeps out equal areas in any equal time interval.
+       We divide the orbital period T into N = 12 intervals of
+       Δt = T/12 each, shade the area swept in each interval with
+       alternating colors, and compute every sector's area
+       numerically. All 12 come out equal.
+
+       WHY EQUAL AREAS FOLLOW FROM CONSERVATION OF ANGULAR MOMENTUM
+       ------------------------------------------------------------
+       1. Gravity is a CENTRAL force. Newton's law for this two-body
+          system, a_vec = −μ·r_vec/|r|³, always points along the line
+          joining the planet to the Sun. A force (anti)parallel to
+          r_vec exerts NO TORQUE about the Sun:
+              τ = r_vec × F = 0.
+       2. Zero torque means the angular momentum about the Sun,
+              L = m·r_vec × v_vec,
+          is conserved (rotational form of Newton's 2nd law:
+          dL/dt = τ). Its magnitude L = m·r·v_⊥ = m·r²·ω is the same
+          at every point of the orbit.
+       3. Area rate. In an infinitesimal time dt the radius vector
+          turns by dθ and sweeps the thin triangle Sun–p(t)–p(t+dt),
+          whose area is
+              dA = ½·r²·dθ = ½·|r_vec × v_vec|·dt = (L/2m)·dt.
+          Hence the areal velocity dA/dt = L/(2m) is CONSTANT along
+          the orbit — even though the planet's linear speed is not.
+       4. Consequence: over ANY fixed interval Δt,
+              A(Δt) = (L/2m)·Δt,
+          independent of where in the orbit the interval begins.
+          That is Kepler's 2nd law. Near perihelion r is small, so
+          v_⊥ must be LARGE to keep r·v_⊥ constant: the planet
+          races through a long, thin wedge. Near aphelion r is
+          large and v_⊥ SMALL: it crawls through a short, fat
+          wedge. Different shapes — identical areas.
+       5. Numerics. Velocity Verlet is symplectic, so it conserves L
+          up to a small bounded, oscillating error. We record the
+          planet's position at every Verlet step; at each boundary
+          k·T/12 (located by linear interpolation between the two
+          steps that straddle it) we close the sector and sum the
+          triangle areas ½·|p_i × p_(i+1)| — with the Sun at the
+          origin each cross product is exactly twice the area of
+          triangle Sun–p_i–p_(i+1), the same cross product that
+          appears in L = m·r×v. If angular momentum is conserved,
+          the 12 sums agree; the Live Data card and the [kepler]
+          console lines let students verify that they do.
+       ============================================================ */
+
+    const KEPLER_N_INTERVALS    = 12;  // N: the period is divided into N
+                                       //     equal intervals Δt = T/N
+    const KEPLER_SHOW_COMPLETED = 3;   // how many finished sectors the
+                                       // Live Data card lists ("last few")
+
+    /* Alternating semi-transparent sector fills (blue / sun-gold) and
+       the stronger tints used for the radial "spoke" edges. */
+    const SECTOR_FILL_A  = "rgba(77, 163, 255, 0.18)";
+    const SECTOR_FILL_B  = "rgba(255, 210, 87, 0.15)";
+    const SECTOR_SPOKE_A = "rgba(77, 163, 255, 0.55)";
+    const SECTOR_SPOKE_B = "rgba(255, 210, 87, 0.45)";
+
+    /* Sector bookkeeping. `currentPoints` holds every recorded position
+       inside the interval being swept; `completed` holds the closed
+       sectors of the current period. Recording always runs (it is
+       cheap and keeps the data honest); `enabled` only gates drawing
+       and the Live Data readout. */
+    const kepler = {
+      enabled:         true,
+      intervalIndex:   0,     // which interval (0…N−1) is being swept
+      periodStartTime: 0,     // simTime when this set of N intervals began
+      currentPoints:   [],    // {x, y} positions recorded in that interval
+      completed:       []     // finished sectors {index, points, areaAU2}
+    };
+
+    function keplerIntervalSeconds() {
+      return computeOrbitalElements().T / KEPLER_N_INTERVALS;   // Δt = T/N
+    }
+
+    function resetKeplerSectors() {
+      kepler.intervalIndex   = 0;
+      kepler.periodStartTime = simTime;   // anchor boundaries to "now"
+      kepler.currentPoints   = [{ x: planet.x, y: planet.y }];  // interval starts here
+      kepler.completed       = [];
+      sectorRowsStamp = -1;    // force the Live Data rows to rebuild
+    }
+
+    /* --- Numerical sector area: Σ ½·|p_i × p_(i+1)| over the interval.
+       With the Sun at the origin, the cross product
+           p_i × p_(i+1) = x_i·y_(i+1) − y_i·x_(i+1)
+       is exactly TWICE the area of triangle Sun–p_i–p_(i+1) — the
+       same cross product that appears in L = m·r×v, which is why a
+       constant L forces this sum to be identical for every interval
+       of equal duration (see the block comment above). --- */
+    function sectorAreaAU2(points) {
+      let areaM2 = 0;
+      for (let i = 0; i + 1 < points.length; i++) {
+        const cross = points[i].x * points[i + 1].y - points[i].y * points[i + 1].x;
+        areaM2 += 0.5 * Math.abs(cross);
+      }
+      return areaM2 / (AU * AU);      // m² → AU²
+    }
+
+    /* Theory check: each of the N intervals must sweep 1/N of the
+       ellipse's total area π·a·b (Kepler's 2nd law combined with the
+       ellipse geometry; T itself comes from Kepler's 3rd law). */
+    function expectedSectorAreaAU2() {
+      const a = semiMajorAxis;
+      const b = a * Math.sqrt(1 - eccentricity * eccentricity);
+      return (Math.PI * a * b / KEPLER_N_INTERVALS) / (AU * AU);
+    }
+
+    /* --- Called once per Verlet step (from advanceSimulation). --- */
+    function recordKeplerPoint() {
+      // Boundaries are ABSOLUTE times measured from the start of the
+      // current period (periodStartTime + k·Δt). simTime keeps growing
+      // across periods, so anchoring to periodStartTime is what keeps
+      // the k·T/12 instants in the future until they are truly reached.
+      const boundary = kepler.periodStartTime +
+                       (kepler.intervalIndex + 1) * keplerIntervalSeconds();
+
+      if (simTime < boundary) {
+        // still inside the current interval — record and continue
+        kepler.currentPoints.push({ x: planet.x, y: planet.y });
+        return;
+      }
+
+      // This step straddled a boundary k·T/12 (only one can be
+      // straddled: DT = 1 h << Δt ≈ 30 d). Interpolate the exact
+      // crossing position between the previous recorded point
+      // (taken at simTime − DT) and the current one, so interval
+      // boundaries land on the mathematically correct instants and
+      // consecutive sectors share their edge ray exactly.
+      const prev = kepler.currentPoints[kepler.currentPoints.length - 1];
+      const f  = (boundary - (simTime - DT)) / DT;            // ∈ (0, 1]
+      const bx = prev.x + (planet.x - prev.x) * f;
+      const by = prev.y + (planet.y - prev.y) * f;
+
+      kepler.currentPoints.push({ x: bx, y: by });            // close the sector
+      finalizeKeplerSector();
+
+      // A full period of N sectors is complete: the planet is back
+      // near perihelion, so report, re-anchor the next period's
+      // boundaries at the boundary just reached, and start tiling
+      // the next orbit.
+      if (kepler.intervalIndex === KEPLER_N_INTERVALS) {
+        logKeplerPeriodSummary();
+        kepler.completed      = [];
+        kepler.intervalIndex  = 0;
+        kepler.periodStartTime = boundary;
+      }
+
+      // The boundary point opens the next interval; if this step
+      // already moved past it, record that position too so the
+      // polygon chain stays continuous.
+      kepler.currentPoints = [{ x: bx, y: by }];
+      if (simTime > boundary) kepler.currentPoints.push({ x: planet.x, y: planet.y });
+    }
+
+    function finalizeKeplerSector() {
+      const areaAU2 = sectorAreaAU2(kepler.currentPoints);
+      kepler.completed.push({
+        index:   kepler.intervalIndex,
+        points:  kepler.currentPoints,
+        areaAU2: areaAU2
+      });
+      logKeplerSector(kepler.intervalIndex, areaAU2);
+      kepler.intervalIndex++;
+    }
+
+    /* --- Console verification (no screenshots: check here) --- */
+    function logKeplerSector(index, areaAU2) {
+      const expected = expectedSectorAreaAU2();
+      const dev = Math.abs((areaAU2 - expected) / expected) * 100;
+      console.log("[kepler] Δt " + (index + 1) + "/" + KEPLER_N_INTERVALS +
+        " swept A = " + areaAU2.toFixed(4) + " AU²" +
+        "  (theory π·a·b/N = " + expected.toFixed(4) +
+        " AU², deviation " + dev.toFixed(3) + "%)");
+    }
+
+    function logKeplerPeriodSummary() {
+      const expected = expectedSectorAreaAU2();
+      let min = Infinity, max = -Infinity;
+      for (let i = 0; i < kepler.completed.length; i++) {
+        const a = kepler.completed[i].areaAU2;
+        if (a < min) min = a;
+        if (a > max) max = a;
+      }
+      console.log("%c[kepler] period complete: " + KEPLER_N_INTERVALS +
+        " sector areas span " + min.toFixed(4) + "–" + max.toFixed(4) +
+        " AU² (spread " + (((max - min) / expected) * 100).toFixed(3) +
+        "% of " + expected.toFixed(4) + " AU²) → equal areas in equal times",
+        "color:#38d996");
+    }
+
+    /* ============================================================
+       SECTOR RENDERING — alternating semi-transparent fills
+       ============================================================ */
+    function sectorFill(i)  { return (i % 2 === 0) ? SECTOR_FILL_A  : SECTOR_FILL_B; }
+    function sectorSpoke(i) { return (i % 2 === 0) ? SECTOR_SPOKE_A : SECTOR_SPOKE_B; }
+
+    /* Fill the polygon Sun → p0 → p1 → … → pn → Sun and stroke the two
+       radial "spokes" that mark the interval boundaries k·T/12. */
+    function fillSector(points, index) {
+      if (points.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(w2sX(sun.x), w2sY(sun.y));            // Sun (the focus)
+      for (let i = 0; i < points.length; i++) {
+        ctx.lineTo(w2sX(points[i].x), w2sY(points[i].y));
+      }
+      ctx.closePath();                                 // back to the Sun
+      ctx.fillStyle = sectorFill(index);
+      ctx.fill();
+
+      ctx.strokeStyle = sectorSpoke(index);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(w2sX(sun.x), w2sY(sun.y));
+      ctx.lineTo(w2sX(points[0].x), w2sY(points[0].y));
+      ctx.moveTo(w2sX(sun.x), w2sY(sun.y));
+      ctx.lineTo(w2sX(points[points.length - 1].x), w2sY(points[points.length - 1].y));
+      ctx.stroke();
+    }
+
+    function drawKeplerSectors() {
+      if (!kepler.enabled) return;
+      ctx.save();
+      for (let i = 0; i < kepler.completed.length; i++) {
+        fillSector(kepler.completed[i].points, kepler.completed[i].index);
+      }
+      // the interval currently being swept (a growing partial wedge)
+      fillSector(kepler.currentPoints, kepler.intervalIndex);
+      ctx.restore();
+    }
+
+    /* ============================================================
+       LIVE DATA CARD — "last few" sector areas + the one sweeping
+       ============================================================ */
+    const keplerToggleEl    = document.getElementById("keplerToggle");
+    const keplerBlockEl     = document.getElementById("keplerBlock");
+    const sectorRowsEl      = document.getElementById("sectorRows");
+    const sectorExpectedEl  = document.getElementById("sectorExpected");
+    let   inProgressValueEl = null;   // value span of the sweeping row
+    let   sectorRowsStamp   = -1;     // rebuild rows when a sector closes
+
+    keplerToggleEl.addEventListener("change", function () {
+      kepler.enabled = keplerToggleEl.checked;
+      keplerBlockEl.style.display = kepler.enabled ? "" : "none";
+      sectorRowsStamp = -1;           // force a rebuild on re-enable
+      console.log("[kepler] sector visualization " + (kepler.enabled ? "on" : "off"));
+    });
+
+    function makeSectorRow(index, valueText, inProgress) {
+      const row = document.createElement("div");
+      row.className = "sector-row" + (inProgress ? " progress" : "");
+
+      const swatch = document.createElement("span");
+      swatch.className = "swatch " + (index % 2 === 0 ? "sa" : "sb");
+
+      const label = document.createElement("span");
+      label.className = "sector-label";
+      label.textContent = "Δt " + (index + 1) + "/" + KEPLER_N_INTERVALS +
+                          (inProgress ? " — sweeping" : "");
+
+      const value = document.createElement("span");
+      value.className = "sector-value";
+      value.textContent = valueText;
+
+      row.append(swatch, label, value);
+      return row;
+    }
+
+    /* Rebuild the list: the last few FINISHED sectors plus one live
+       row for the interval currently being swept. */
+    function renderSectorRows() {
+      sectorRowsEl.replaceChildren();
+      const recent = kepler.completed.slice(-KEPLER_SHOW_COMPLETED);
+      for (let i = 0; i < recent.length; i++) {
+        sectorRowsEl.appendChild(
+          makeSectorRow(recent[i].index, recent[i].areaAU2.toFixed(4) + " AU²", false));
+      }
+      const live = makeSectorRow(kepler.intervalIndex, "0.0000 AU²", true);
+      sectorRowsEl.appendChild(live);
+      inProgressValueEl = live.querySelector(".sector-value");
+
+      sectorExpectedEl.textContent = expectedSectorAreaAU2().toFixed(4) + " AU²";
+    }
+
+    /* Called once per frame: refresh the live row; rebuild the whole
+       list only when a sector has been finalized or the view reset. */
+    function updateKeplerReadout() {
+      if (!kepler.enabled) return;                 // card block is hidden
+      if (kepler.completed.length !== sectorRowsStamp) {
+        sectorRowsStamp = kepler.completed.length;
+        renderSectorRows();
+      }
+      if (inProgressValueEl) {
+        inProgressValueEl.textContent =
+          sectorAreaAU2(kepler.currentPoints).toFixed(4) + " AU²";
+      }
+    }
+
+    /* ============================================================
+       STEP 6 — UI CONTROLS & LIVE DATA READOUT
+       ------------------------------------------------------------
+       Wires the Controls card (eccentricity slider, play/pause,
+       reset, speed slider) to the physics engine and refreshes the
+       Live Data card every frame. This layer only CALLS the engine —
+       all physics stays in the step 2 functions above — and
+       syncControlUI() keeps these widgets in sync with the console
+       handle sim.set() so both drive the same state.
+       ============================================================ */
+
+    /* --- Controls card elements --- */
+    const eccSlider    = document.getElementById("eccSlider");
+    const eccValueEl   = document.getElementById("eccValue");
+    const speedSlider  = document.getElementById("speedSlider");
+    const speedValueEl = document.getElementById("speedValue");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const resetBtn     = document.getElementById("resetBtn");
+    const planetPresetEl   = document.getElementById("planetPreset");
+    const presetAValueEl   = document.getElementById("presetAValue");
+    const expectedPeriodEl = document.getElementById("expectedPeriodDays");
+    const integratorSelectEl = document.getElementById("integratorSelect");
+    const integratorValueEl  = document.getElementById("integratorValue");
+
+    /* --- Live Data card elements --- */
+    const dataTs        = document.getElementById("dataTs");
+    const dataTd        = document.getElementById("dataTd");
+    const dataAm        = document.getElementById("dataAm");
+    const dataAau       = document.getElementById("dataAau");
+    const dataRm        = document.getElementById("dataRm");
+    const dataRau       = document.getElementById("dataRau");
+    const dataVms       = document.getElementById("dataVms");
+    const dataVau       = document.getElementById("dataVau");
+    const dataElapsed   = document.getElementById("dataElapsed");
+    const dataEnergyErr = document.getElementById("dataEnergyErr");
+
+    /* --- Play/pause state: gates the physics only; rendering keeps
+           running so eccentricity changes are visible while paused. --- */
+    let simulationRunning = true;
+
+    /* E0 — the orbital energy the simulation STARTED with. Launching
+       from perihelion with the exact vis-viva speed makes E(0) equal
+       the theoretical bound-orbit value −μ/(2a) to machine precision,
+       so the Live Data row |(E − E0)/E0| isolates pure INTEGRATION
+       error. (The planet's mass cancels in the ratio, so the specific
+       orbital energy in J/kg serves as the total energy E.) */
+    let E0 = -MU / (2 * semiMajorAxis);   // reassigned by resetOrbit() whenever a changes
+
+    /* L0 — the specific angular momentum |r×v| (per unit mass) the run
+       STARTED with. At perihelion r ⊥ v, so L0 = r_p·v_p exactly; like
+       E0 it is reassigned by resetOrbit() and is the reference for the
+       (L − L0)/|L0| curve in the Conservation chart (Kepler's 2nd law:
+       dA/dt = L/2, so a constant L IS the equal-areas law). */
+    let L0 = 0;                           // set by resetOrbit() before first use
+
+    /* --- Paint the filled portion of a slider track (CSS var --fill) --- */
+    function paintRangeFill(input) {
+      const min = parseFloat(input.min);
+      const max = parseFloat(input.max);
+      const pct = ((input.value - min) / (max - min)) * 100;
+      input.style.setProperty("--fill", pct.toFixed(2) + "%");
+    }
+
+    /* Eccentricity label: 2 decimals normally, 3 for fine preset values
+       such as Venus e = 0.007 (the slider step is 0.001). */
+    function fmtEcc(e) {
+      return (Math.round(e * 100) === e * 100) ? e.toFixed(2) : e.toFixed(3);
+    }
+
+    /* --- Planet preset dropdown (top of the card). Selecting a preset
+           sets BOTH a and e, moves the eccentricity slider to the preset's
+           e and restarts the orbit at perihelion; "custom" pins a back to
+           1 AU and keeps the slider's current e. Every a-dependent quantity
+           updates automatically because they all read the semiMajorAxis
+           variable live (vis-viva speed, T via Kepler's 3rd law, apsides,
+           sector areas π·a·b/N, canvas auto-fit scale, Live Data). --- */
+    planetPresetEl.addEventListener("change", function () {
+      const preset = PLANET_PRESETS[planetPresetEl.value];
+      semiMajorAxis = preset.aAU * AU;              // new a [m]
+      if (preset.e !== null) {
+        eccentricity = preset.e;                    // exact preset e
+        eccSlider.value = String(preset.e);         // slider follows (step 0.001)
+        eccValueEl.textContent = fmtEcc(eccentricity);
+        paintRangeFill(eccSlider);
+      }
+      resetOrbit();                                 // restart at perihelion
+      trail.length = 0;                             // stale trail from the old ellipse
+      console.log("[controls] preset '" + planetPresetEl.value + "' → a = " +
+        (semiMajorAxis / AU).toFixed(3) + " AU, e = " + fmtEcc(eccentricity) +
+        ", expected period " + expectedPeriodDays().toFixed(2) +
+        " days (Kepler's 3rd law: T² ∝ a³)");
+    });
+
+    /* --- Eccentricity slider (0 … 0.85). Any change restarts the
+           orbit at perihelion on the NEW ellipse: jumping mid-flight
+           would leave the planet on a trajectory inconsistent with
+           the conic the display (and the Kepler sector bookkeeping)
+           assumes. --- */
+    eccSlider.addEventListener("input", function () {
+      eccentricity = parseFloat(eccSlider.value);   // hand edits keep the current a
+      eccValueEl.textContent = fmtEcc(eccentricity);
+      paintRangeFill(eccSlider);
+      resetOrbit();
+      trail.length = 0;                 // stale trail from the old ellipse
+    });
+    eccSlider.addEventListener("change", function () {   // one line per drag
+      console.log("[controls] e = " + fmtEcc(eccentricity) +
+        " → orbit reset to perihelion, a kept at " +
+        (semiMajorAxis / AU).toFixed(3) + " AU, r_p = " +
+        (semiMajorAxis * (1 - eccentricity) / AU).toFixed(4) + " AU");
+    });
+
+    /* --- Integrator selector: switching RESTARTS the orbit at perihelion
+           with the SAME a and e, so both schemes run from identical
+           initial conditions and the Conservation chart compares them
+           fairly (Verlet's error stays bounded; Euler's grows). --- */
+    integratorSelectEl.addEventListener("change", function () {
+      integrator = integratorSelectEl.value;
+      integratorValueEl.textContent = (integrator === "euler") ? "1st order" : "2nd order";
+      resetOrbit();                     // same a, same e — new run
+      trail.length = 0;
+      console.log("[controls] integrator → " +
+        integratorSelectEl.options[integratorSelectEl.selectedIndex].text +
+        " · orbit restarted at perihelion (same a = " +
+        (semiMajorAxis / AU).toFixed(3) + " AU, e = " + fmtEcc(eccentricity) + ")");
+    });
+
+    /* --- Play / Pause --- */
+    function setRunning(running) {
+      simulationRunning = running;
+      playPauseBtn.textContent = running ? "⏸ Pause" : "▶ Play";
+    }
+
+    playPauseBtn.addEventListener("click", function () {
+      setRunning(!simulationRunning);
+      console.log("[controls] simulation " + (simulationRunning ? "resumed" : "paused"));
+    });
+
+    /* --- Reset: back to perihelion at t = 0 with the current e and
+           speed. The play/pause choice is deliberately preserved. --- */
+    resetBtn.addEventListener("click", function () {
+      resetOrbit();
+      trail.length = 0;
+      console.log("[controls] reset → perihelion, t = 0");
+    });
+
+    /* --- Speed slider: simulated days per real second. --- */
+    speedSlider.addEventListener("input", function () {
+      timeScale = parseInt(speedSlider.value, 10);
+      speedValueEl.textContent = timeScale + " d/s";
+      paintRangeFill(speedSlider);
+    });
+    speedSlider.addEventListener("change", function () {
+      console.log("[controls] speed = " + timeScale + " simulated days/s");
+    });
+
+    /* Keep sliders & value labels in sync when the engine is driven
+       from the console instead: sim.set({ e: 0.3, timeScale: 30 }). */
+    function syncControlUI() {
+      eccSlider.value = String(eccentricity);
+      eccValueEl.textContent = fmtEcc(eccentricity);
+      paintRangeFill(eccSlider);
+      speedSlider.value = String(timeScale);
+      speedValueEl.textContent = timeScale + " d/s";
+      paintRangeFill(speedSlider);
+    }
+
+    /* ============================================================
+       LIVE DATA READOUT — refreshed every animation frame
+       ============================================================ */
+
+    /* Pretty scientific notation: 3.156e+7 → "3.1557×10⁷". */
+    const SUPERSCRIPT = { "-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³",
+                          "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
+
+    function fmtExp(x, digits) {
+      if (!isFinite(x)) return String(x);
+      const s    = x.toExponential(digits === undefined ? 4 : digits);
+      const ePos = s.indexOf("e");
+      const mant = s.slice(0, ePos);
+      const exp  = s.slice(ePos + 1);          // "+7", "-11", ...
+      let sup = "";
+      for (let i = 0; i < exp.length; i++) {
+        sup += (exp[i] === "+") ? "" : (SUPERSCRIPT[exp[i]] || exp[i]);
+      }
+      return mant + "×10" + sup;
+    }
+
+    /* Every quantity in BOTH unit systems. T and a come from Kepler's
+       3rd law and the orbit definition; r and v from the live state;
+       the last row is the integration-accuracy check |(E−E0)/E0|. */
+    function updateLiveData() {
+      const el  = computeOrbitalElements();          // { T, rPeri, rApo }
+      const r   = Math.hypot(planet.x - sun.x, planet.y - sun.y);
+      const v   = Math.hypot(planet.vx, planet.vy);
+      const E   = specificOrbitalEnergy();
+      const err = Math.abs((E - E0) / E0);
+
+      dataTs.textContent        = fmtExp(el.T) + " s";
+      dataTd.textContent        = (el.T / 86400).toFixed(2) + " days";
+      dataAm.textContent        = fmtExp(semiMajorAxis) + " m";
+      dataAau.textContent       = (semiMajorAxis / AU).toFixed(4) + " AU";
+      dataRm.textContent        = fmtExp(r) + " m";
+      dataRau.textContent       = (r / AU).toFixed(4) + " AU";
+      dataVms.textContent       = v.toFixed(1) + " m/s";
+      dataVau.textContent       = (v * 86400 / AU).toFixed(5) + " AU/day";
+      dataElapsed.textContent   = (simTime / 86400).toFixed(2) + " days";
+      dataEnergyErr.textContent = (err === 0) ? "0" : fmtExp(err, 2);
+
+      /* Preset dropdown readouts follow a every frame (also covers
+         console-driven changes via sim.set): the live a value and the
+         expected period from Kepler's 3rd law, T² ∝ a³. */
+      presetAValueEl.textContent   = "a = " + (semiMajorAxis / AU).toFixed(3) + " AU";
+      expectedPeriodEl.textContent = (el.T / 86400).toFixed(2);
+    }
+
+    /* ============================================================
+       CONSERVATION CHART — energy & angular-momentum drift
+       ------------------------------------------------------------
+       A small plain-canvas strip below the orbit canvas (no external
+       libraries). Every integration step samples the SIGNED relative
+       errors, per unit mass,
+
+           dE = (E − E0)/|E0|,  E = v²/2 − μ/r      (specific energy)
+           dL = (L − L0)/|L0|,  L = |r × v|          (specific ang. mom.)
+
+       and plots both against elapsed time for the CURRENT run (the
+       buffer is cleared by resetOrbit()). Only the last 2000 samples
+       are kept — a sliding window of 2000·DT ≈ 83 days of simulated
+       time — and the y-axis auto-scales symmetrically about zero to
+       the largest |error| on screen. With Velocity Verlet both curves
+       stay bounded near machine precision; with Explicit Euler the
+       energy error grows without bound as the orbit spirals outward.
+       ============================================================ */
+
+    const consCanvas = document.getElementById("conservationCanvas");
+    const consCtx    = consCanvas.getContext("2d");
+    let consCssW = 0;   // chart size in CSS pixels
+    let consCssH = 0;
+
+    /* HiDPI-aware sizing — same pattern as the orbit canvas. */
+    function fitConservationCanvas() {
+      const rect = consCanvas.getBoundingClientRect();
+      const dpr  = window.devicePixelRatio || 1;
+      consCssW = Math.max(1, Math.floor(rect.width));
+      consCssH = Math.max(1, Math.floor(rect.height));
+      consCanvas.width  = Math.round(consCssW * dpr);
+      consCanvas.height = Math.round(consCssH * dpr);
+      consCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(fitConservationCanvas).observe(consCanvas);
+    } else {
+      window.addEventListener("resize", fitConservationCanvas);
+    }
+    requestAnimationFrame(fitConservationCanvas);
+    fitConservationCanvas();
+
+    const CONSERVATION_MAX_SAMPLES = 2000;       // sliding-window size
+    const CONSERVATION_E_COLOR     = "#38d996";  // energy    — green
+    const CONSERVATION_L_COLOR     = "#ffd257";  // ang. mom. — gold
+    const runSamples = [];   // { t, x, y, vx, vy, r, v, E, L, dE, dL } — SI units;
+                              // feeds the Conservation chart AND the CSV export
+
+    /* Specific angular momentum L = |r × v| per unit mass — the
+       conserved quantity behind Kepler's 2nd law (dA/dt = L/2). */
+    function specificAngularMomentum() {
+      return Math.abs(planet.x * planet.vy - planet.y * planet.vx);
+    }
+
+    /* One sample per integration step (called from advanceSimulation).
+       Stores the full instantaneous state in SI units: the relative
+       errors dE/dL drive the Conservation chart, while t, x, y, vx,
+       vy, r, v and E are exported by the Kepler III lab's CSV button. */
+    function recordRunSample() {
+      const r = Math.hypot(planet.x - sun.x, planet.y - sun.y);
+      const v = Math.hypot(planet.vx, planet.vy);
+      const E = specificOrbitalEnergy();
+      const L = specificAngularMomentum();
+      runSamples.push({
+        t:  simTime,
+        x:  planet.x, y:  planet.y,
+        vx: planet.vx, vy: planet.vy,
+        r:  r, v: v, E: E, L: L,
+        dE: (E - E0) / Math.abs(E0),   // chart: relative energy error
+        dL: (L - L0) / Math.abs(L0)    // chart: relative ang. mom. error
+      });
+      while (runSamples.length > CONSERVATION_MAX_SAMPLES) {
+        runSamples.shift();             // keep the last 2000
+      }
+    }
+
+    /* A fresh run starts from one exact-zero sample at t = 0. */
+    function resetRunSamples() {
+      runSamples.length = 0;
+      recordRunSample();
+    }
+
+    /* Auto-scaled redraw, once per frame. */
+    function drawConservationChart() {
+      consCtx.clearRect(0, 0, consCssW, consCssH);
+
+      const padL = 52, padR = 8, padY = 7;   // left room for y labels [px]
+      const plotW = Math.max(1, consCssW - padL - padR);
+      const yMid  = consCssH / 2;
+      const halfH = Math.max(1, consCssH / 2 - padY);
+
+      // symmetric auto-scale: yMax = largest |dE| or |dL| on screen
+      let yMax = 0;
+      for (let i = 0; i < runSamples.length; i++) {
+        const m = Math.max(Math.abs(runSamples[i].dE),
+                           Math.abs(runSamples[i].dL));
+        if (m > yMax) yMax = m;
+      }
+      if (!(yMax > 0)) yMax = 1e-16;         // all-flat fallback
+      yMax *= 1.12;                          // a little headroom
+
+      // zero line (bright) + ±max guides (faint)
+      consCtx.font = FONT_MONO;
+      consCtx.lineWidth = 1;
+      consCtx.strokeStyle = "rgba(147, 160, 186, 0.28)";
+      consCtx.beginPath();
+      consCtx.moveTo(padL, Math.round(yMid) + 0.5);
+      consCtx.lineTo(consCssW - padR, Math.round(yMid) + 0.5);
+      consCtx.stroke();
+      consCtx.strokeStyle = "rgba(147, 160, 186, 0.12)";
+      [yMid - halfH, yMid + halfH].forEach(function (gy) {
+        consCtx.beginPath();
+        consCtx.moveTo(padL, Math.round(gy) + 0.5);
+        consCtx.lineTo(consCssW - padR, Math.round(gy) + 0.5);
+        consCtx.stroke();
+      });
+      consCtx.fillStyle = "rgba(147, 160, 186, 0.85)";
+      consCtx.textAlign = "right";
+      consCtx.textBaseline = "middle";
+      consCtx.fillText(fmtExp(yMax, 1), padL - 6, yMid - halfH);
+      consCtx.fillText("0", padL - 6, yMid);
+      consCtx.fillText("−" + fmtExp(yMax, 1), padL - 6, yMid + halfH);
+
+      const n = runSamples.length;
+      if (n < 2) return;                     // nothing plotted yet
+
+      // x maps the window's elapsed simulated time → pixels
+      const tFirst = runSamples[0].t;
+      const tSpan  = Math.max(1e-9, runSamples[n - 1].t - tFirst);
+
+      function plotSeries(key, color) {
+        consCtx.strokeStyle = color;
+        consCtx.lineWidth = 1.5;
+        consCtx.lineJoin = "round";
+        consCtx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const s = runSamples[i];
+          const x = padL + ((s.t - tFirst) / tSpan) * plotW;
+          const y = yMid - (s[key] / yMax) * halfH;
+          if (i === 0) consCtx.moveTo(x, y); else consCtx.lineTo(x, y);
+        }
+        consCtx.stroke();
+      }
+
+      plotSeries("dE", CONSERVATION_E_COLOR);   // energy error
+      plotSeries("dL", CONSERVATION_L_COLOR);   // angular-momentum error
+    }
+
+    /* ============================================================
+       KEPLER III LAB — measure T per preset and check T² ∝ a³
+       ------------------------------------------------------------
+       Every integration step the planet's y-coordinate is compared
+       with the previous step's. The orbit is counter-clockwise and
+       every run starts exactly at perihelion on the +x axis, so y
+       crosses zero downward at aphelion (x < 0) and upward at
+       perihelion (x > 0). An upward crossing with x > 0 — one full
+       orbit after the previous one — fixes the perihelion instant by
+       linear interpolation inside the 1 h step; the elapsed time
+       since the last perihelion is the MEASURED period T.
+
+       Each completed orbit appends one table row (preset, a, T,
+       T²/a³). A row is kept per (preset, a) pair — a repeat orbit
+       REFRESHES that row instead of duplicating it — at most 10 rows
+       are kept (oldest dropped), and the mean of T²/a³ is shown
+       under the table. Kepler's third law predicts the same constant
+       T²/a³ ≈ 1.334×10⁵ days²/AU³ for every row.
+       ============================================================ */
+
+    const LAB_MAX_ROWS = 10;
+
+    const keplerLab = {
+      prevY:        0,     // planet.y at the previous step
+      armed:        false, // true once y has gone negative (past aphelion)
+      lastPeriTime: 0,     // simTime [s] of the last perihelion passage
+      rows:         [],    // { preset, aAU, TDays, ratio }
+      version:      0      // bumped on every change; drives re-render
+    };
+
+    /* --- Card elements --- */
+    const keplerLabBodyEl = document.getElementById("keplerLabBody");
+    const keplerLabMeanEl = document.getElementById("keplerLabMean");
+    const labClearBtn     = document.getElementById("labClearBtn");
+    const labCsvBtn       = document.getElementById("labCsvBtn");
+
+    /* Dropdown value → display name: "earth" → "Earth". */
+    function currentPresetName() {
+      const v = planetPresetEl.value;
+      return v.charAt(0).toUpperCase() + v.slice(1);
+    }
+
+    /* --- Called once per integration step from advanceSimulation. --- */
+    function trackPerihelionPassage() {
+      const y = planet.y;
+      if (keplerLab.armed) {
+        // upward zero crossing on the +x side = perihelion
+        if (keplerLab.prevY < 0 && y >= 0 && planet.x > 0) {
+          // interpolate the exact crossing inside this 1 h step
+          const f      = keplerLab.prevY / (keplerLab.prevY - y);  // ∈ (0, 1]
+          const tCross = simTime - DT + f * DT;
+          addKeplerLabRow((tCross - keplerLab.lastPeriTime) / 86400);
+          keplerLab.lastPeriTime = tCross;
+          keplerLab.armed = false;     // re-arm after the next aphelion
+        }
+      } else if (y < 0) {
+        keplerLab.armed = true;        // past aphelion, heading home
+      }
+      keplerLab.prevY = y;
+    }
+
+    /* A fresh run anchors the next measurement to its own t = 0 start. */
+    function resetKeplerLabTracking() {
+      keplerLab.prevY        = planet.y;   // 0 — reset lands on perihelion
+      keplerLab.armed        = false;
+      keplerLab.lastPeriTime = simTime;    // 0 after resetOrbit
+    }
+
+    function addKeplerLabRow(TDays) {
+      const preset = currentPresetName();
+      const aAU    = semiMajorAxis / AU;
+      const ratio  = (TDays * TDays) / (aAU * aAU * aAU);   // T²/a³
+      // one row per (preset, a): refresh in place, never duplicate
+      for (let i = 0; i < keplerLab.rows.length; i++) {
+        if (keplerLab.rows[i].preset === preset && keplerLab.rows[i].aAU === aAU) {
+          keplerLab.rows[i].TDays = TDays;
+          keplerLab.rows[i].ratio = ratio;
+          keplerLab.version++;
+          logLabRow("row updated", preset, aAU, TDays, ratio);
+          return;
+        }
+      }
+      keplerLab.rows.push({ preset: preset, aAU: aAU, TDays: TDays, ratio: ratio });
+      if (keplerLab.rows.length > LAB_MAX_ROWS) keplerLab.rows.shift();
+      keplerLab.version++;
+      logLabRow("row added", preset, aAU, TDays, ratio);
+    }
+
+    function logLabRow(action, preset, aAU, TDays, ratio) {
+      console.log("[kepler3] orbit complete → " + action + ": " + preset +
+        ", a = " + aAU.toFixed(3) + " AU, T = " + TDays.toFixed(2) +
+        " d, T²/a³ = " + ratio.toFixed(1) + " d²/AU³");
+    }
+
+    /* --- Table rendering (re-run whenever version changes) --- */
+    function renderKeplerLabTable() {
+      keplerLabBodyEl.replaceChildren();
+      if (keplerLab.rows.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.className = "empty";
+        td.colSpan = 4;
+        td.textContent = "Complete one full orbit to record the first measurement.";
+        tr.appendChild(td);
+        keplerLabBodyEl.appendChild(tr);
+      } else {
+        for (let i = 0; i < keplerLab.rows.length; i++) {
+          const r  = keplerLab.rows[i];
+          const tr = document.createElement("tr");
+          [r.preset, r.aAU.toFixed(3), r.TDays.toFixed(2), r.ratio.toFixed(1)]
+            .forEach(function (text) {
+              const td = document.createElement("td");
+              td.textContent = text;
+              tr.appendChild(td);
+            });
+          keplerLabBodyEl.appendChild(tr);
+        }
+      }
+      if (keplerLab.rows.length > 0) {
+        let sum = 0;
+        for (let i = 0; i < keplerLab.rows.length; i++) sum += keplerLab.rows[i].ratio;
+        keplerLabMeanEl.textContent = (sum / keplerLab.rows.length).toFixed(1);
+      } else {
+        keplerLabMeanEl.textContent = "—";
+      }
+    }
+
+    let keplerLabStamp = -1;
+    function updateKeplerLab() {
+      if (keplerLab.version !== keplerLabStamp) {
+        keplerLabStamp = keplerLab.version;
+        renderKeplerLabTable();
+      }
+    }
+
+    /* --- Buttons --- */
+    labClearBtn.addEventListener("click", function () {
+      keplerLab.rows.length = 0;
+      keplerLab.version++;
+      renderKeplerLabTable();          // immediate feedback
+      console.log("[kepler3] table cleared");
+    });
+
+    labCsvBtn.addEventListener("click", function () {
+      downloadCSV();
+      console.log("[kepler3] CSV exported: " + keplerLab.rows.length +
+        " lab row(s), " + runSamples.length + " run sample(s)");
+    });
+
+    /* --- CSV export: Blob + temporary <a download> link, no libraries --- */
+    function csvNum(v) {
+      return String(Number(v.toPrecision(9)));   // 9 significant digits
+    }
+
+    function buildKeplerLabCSV() {
+      const lines = [];
+      // section 1 — the Kepler III lab table
+      lines.push("Kepler III lab - if Kepler's third law holds (T^2 proportional to a^3),");
+      lines.push("the last column is the same constant for every row.");
+      lines.push("preset,a_AU,T_days,T2_over_a3_days2_per_AU3");
+      for (let i = 0; i < keplerLab.rows.length; i++) {
+        const r = keplerLab.rows[i];
+        lines.push(r.preset + "," + csvNum(r.aAU) + "," +
+          csvNum(r.TDays) + "," + csvNum(r.ratio));
+      }
+      // section 2 — the current run's samples (sliding 2000-step window)
+      lines.push("");
+      lines.push("Current run - last " + runSamples.length +
+        " integration steps (dt = " + (DT / 3600) + " h), since the most recent reset");
+      lines.push("t_days,x_AU,y_AU,vx_AU_per_day,vy_AU_per_day,r_AU,v_AU_per_day,E_J_per_kg");
+      for (let i = 0; i < runSamples.length; i++) {
+        const s = runSamples[i];
+        lines.push(
+          csvNum(s.t / 86400) + "," +
+          csvNum(s.x / AU) + "," + csvNum(s.y / AU) + "," +
+          csvNum(s.vx * 86400 / AU) + "," + csvNum(s.vy * 86400 / AU) + "," +
+          csvNum(s.r / AU) + "," + csvNum(s.v * 86400 / AU) + "," +
+          csvNum(s.E));
+      }
+      return lines.join("\r\n") + "\r\n";
+    }
+
+    function downloadCSV() {
+      const blob = new Blob([buildKeplerLabCSV()], { type: "text/csv;charset=utf-8" });
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement("a");   // temporary link
+      a.href     = url;
+      a.download = "kepler3-lab.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    /* ============================================================
+       SCENE — one repaint: transform, clear, back-to-front layers
+       ============================================================ */
+    function drawScene() {
+      updateView();
+      ctx.clearRect(0, 0, cssWidth, cssHeight);
+      drawGrid();          // coordinate grid + AU-labelled axes
+      drawKeplerSectors(); // step 5: filled equal-time sectors (Kepler's 2nd law)
+      drawOrbitEllipse();  // dashed theoretical orbit
+      drawTrail();         // fading trail behind the planet
+      drawApsides();       // perihelion / aphelion markers
+      drawSun();           // glowing Sun at the focus
+      drawPlanet();        // planet at its simulated position
+      drawStateVectors();  // v (green) & a (red) arrows from the planet
+      drawLegend();        // corner key: green = v, red = a → Sun
+    }
+
+    updateView();   // prime the transform before the first frame
+
+    /* --- Animation loop: physics (step 2) + rendering (step 3) --- */
+    let lastFrameTime = performance.now();
+
+    function frameLoop(now) {
+      // real seconds since the previous frame, clamped so a
+      // background-tab stall can't produce a giant catch-up burst
+      const realDt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+
+      if (simulationRunning) advanceSimulation(realDt);   // step 6: play/pause gate
+      pushTrailPoint();
+      drawScene();
+      updateKeplerReadout();       // step 5: sector areas in the Live Data card
+      updateLiveData();            // step 6: SI + AU/days readouts, every frame
+      drawConservationChart();     // energy & angular-momentum drift strip
+      updateKeplerLab();           // Kepler III lab table rows (on change)
+
+      requestAnimationFrame(frameLoop);
+    }
+
+    /* --- Tiny debug handle for the browser console ---
+       Try:  sim.state   sim.elements()   sim.energy()   sim.vectorRefs()
+             sim.kepler()   sim.conservation()   sim.lab()
+             sim.set({ e: 0.3, timeScale: 30 })   sim.set({ a: 1.5 })
+             sim.set({ preset: "mars" })   sim.set({ integrator: "euler" })  */
+    window.sim = {
+      get state() {
+        return {
+          planet: { x: planet.x, y: planet.y, vx: planet.vx, vy: planet.vy },
+          sun: { x: sun.x, y: sun.y },
+          simTime: simTime, timeScale: timeScale, stepCount: stepCount
+        };
+      },
+      elements: computeOrbitalElements,
+      energy: specificOrbitalEnergy,
+      vectorRefs: perihelionRefs,   // step 4: v_max / a_max used to scale arrows
+      kepler: function () {         // step 5: sector-area state for console checks
+        return {
+          N: KEPLER_N_INTERVALS,
+          dtDays: keplerIntervalSeconds() / 86400,
+          interval: kepler.intervalIndex,
+          completedAreasAU2: kepler.completed.map(function (s) { return s.areaAU2; }),
+          currentAreaAU2: sectorAreaAU2(kepler.currentPoints),
+          expectedPerIntervalAU2: expectedSectorAreaAU2(),
+          enabled: kepler.enabled
+        };
+      },
+      conservation: function () {    // chart state for console checks
+        const last = runSamples[runSamples.length - 1];
+        return {
+          integrator: integrator,
+          samples: runSamples.length,
+          maxSamples: CONSERVATION_MAX_SAMPLES,
+          windowDays: (runSamples.length * DT) / 86400,
+          E0: E0, L0: L0,
+          lastDE: last ? last.dE : null,   // (E−E0)/|E0| of the newest step
+          lastDL: last ? last.dL : null    // (L−L0)/|L0| of the newest step
+        };
+      },
+      lab: function () {             // Kepler III lab state for console checks
+        let mean = null;
+        if (keplerLab.rows.length > 0) {
+          let sum = 0;
+          for (let i = 0; i < keplerLab.rows.length; i++) sum += keplerLab.rows[i].ratio;
+          mean = sum / keplerLab.rows.length;
+        }
+        return {
+          rows: keplerLab.rows.map(function (r) {
+            return { preset: r.preset, aAU: r.aAU, TDays: r.TDays, ratio: r.ratio };
+          }),
+          meanRatio: mean,
+          maxRows: LAB_MAX_ROWS,
+          runSamples: runSamples.length
+        };
+      },
+      set: function (options) {
+        let needReset = false;
+        if (options && options.e !== undefined && options.e !== eccentricity) {
+          eccentricity = options.e;   // restarting from perihelion keeps the
+          needReset = true;           // state consistent with the new ellipse
+        }
+        if (options && options.a !== undefined) {   // a in AU (like a preset):
+          semiMajorAxis = options.a * AU;           // vis-viva speed, T (Kepler's
+          needReset = true;                         // 3rd law), scale … all follow
+        }
+        if (options && options.preset !== undefined &&
+            PLANET_PRESETS[options.preset] !== undefined) {
+          const preset = PLANET_PRESETS[options.preset];  // sim.set({preset:"venus"})
+          semiMajorAxis = preset.aAU * AU;
+          if (preset.e !== null) eccentricity = preset.e;
+          planetPresetEl.value = options.preset;   // reflect in the dropdown
+          needReset = true;
+        }
+        if (options && options.integrator !== undefined &&
+            (options.integrator === "verlet" || options.integrator === "euler")) {
+          integrator = options.integrator;          // sim.set({integrator:"euler"})
+          integratorSelectEl.value = integrator;   // reflect in the dropdown
+          integratorValueEl.textContent = (integrator === "euler") ? "1st order" : "2nd order";
+          needReset = true;                         // fair comparison: restart
+        }
+        if (options && options.timeScale !== undefined) timeScale = options.timeScale;
+        if (needReset) { resetOrbit(); trail.length = 0; }  // stale trail, stale ellipse
+        syncControlUI();            // step 6: reflect engine state in the sliders
+      }
+    };
+
+    /* --- Boot: initialize, print sanity checks, start the loop --- */
+    resetOrbit();
+    syncControlUI();      // step 6: paint slider fills & value labels
+    updateLiveData();     // step 6: populate the Live Data card
+    updateKeplerLab();    // Kepler III lab: empty-state placeholder row
+    (function bootLog() {
+      const el = computeOrbitalElements();
+      console.log("%c[physics] orbital elements", "color:#4da3ff",
+        { T_days: el.T / 86400, T_s: el.T, rPeri_AU: el.rPeri / AU, rApo_AU: el.rApo / AU });
+      console.log("[physics] a=" + (semiMajorAxis / AU) + " AU  e=" + eccentricity +
+        "  dt=" + DT + " s  timeScale=" + timeScale + " days/s  mu=" + MU.toExponential(6) + " m^3/s^2");
+      console.log("[physics] v_peri=" + Math.hypot(planet.vx, planet.vy).toFixed(1) +
+        " m/s  r_peri=" + (el.rPeri / AU).toFixed(4) + " AU");
+    })();
+    logStatus();
+    console.log("[render] canvas " + cssWidth + "×" + cssHeight + " px · " +
+      (view.scale * AU).toFixed(1) + " px/AU · Sun (focus) at (" +
+      view.offX.toFixed(0) + ", " + view.offY.toFixed(0) + ") px · ellipse centre at (" +
+      w2sX(-semiMajorAxis * eccentricity).toFixed(0) + ", " + w2sY(0).toFixed(0) + ") px");
+    const vecRefs = perihelionRefs();
+    console.log("[vectors] arrow refs (perihelion maxima): v_max=" + vecRefs.v.toFixed(0) +
+      " m/s, a_max=" + vecRefs.a.toExponential(3) + " m/s^2 · arrow length " + VEC_MIN_PX +
+      "–" + vecMaxLenPx().toFixed(0) + " px (proportional in between)");
+    console.log("[kepler] N=" + KEPLER_N_INTERVALS + " equal intervals · Δt = T/N = " +
+      (keplerIntervalSeconds() / 86400).toFixed(2) + " days · every sector should sweep π·a·b/N = " +
+      expectedSectorAreaAU2().toFixed(4) + " AU² — watch the [kepler] lines as intervals complete");
+    console.log("[kepler3] lab: one table row per completed orbit (perihelion → perihelion) — expect T²/a³ ≈ 1.334×10⁵ days²/AU³ for every preset · buttons: clear table, download CSV");
+    console.log("[controls] planet presets set (a, e) — expected period from Kepler's 3rd law shown under the dropdown · eccentricity slider 0–0.85 (change resets to perihelion, keeps a) · integrator verlet/euler (switch restarts at perihelion; watch the Conservation chart) · play/pause · reset · speed 1–60 days/s · E0 = " +
+      E0.toExponential(4) + " J/kg — Live Data tracks |(E−E0)/E0| every frame");
+    requestAnimationFrame(frameLoop);
+  </script>
+</body>
+</html>
